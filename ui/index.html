@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vinny'cius</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 4v10m0 0-4-4m4 4 4-4M6 19h12" /></svg>
+      </span>
+      <h1>Vinny'cius</h1>
+    </div>
+    <div class="engine">
+      <span id="engineStatus" class="pill pill-busy">Starting…</span>
+      <button id="retryEngine" class="btn btn-ghost small" hidden>Retry setup</button>
+      <button id="updateEngine" class="btn btn-ghost small" title="Update yt-dlp — fixes most sudden download failures">Update engine</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <form id="downloadForm" autocomplete="off">
+        <label for="url" class="label">Video link</label>
+        <div class="url-row">
+          <input id="url" type="text" spellcheck="false"
+                 placeholder="Paste a YouTube, TikTok, Instagram, Facebook or X link" />
+          <button type="button" id="pasteBtn" class="btn btn-ghost">Paste</button>
+          <button type="submit" id="downloadBtn" class="btn btn-primary">Download</button>
+        </div>
+        <p id="formError" class="form-error" role="alert" hidden></p>
+
+        <div class="options">
+          <div class="option">
+            <span class="label">Format</span>
+            <div class="segmented" role="radiogroup">
+              <label><input type="radio" name="format" value="video" checked /><span>Video (MP4)</span></label>
+              <label><input type="radio" name="format" value="audio" /><span>Audio (MP3)</span></label>
+            </div>
+          </div>
+          <div class="option">
+            <label for="quality" class="label">Quality</label>
+            <select id="quality">
+              <option value="best">Best available</option>
+              <option value="1080">1080p</option>
+              <option value="720">720p</option>
+              <option value="480">480p</option>
+              <option value="360">360p</option>
+            </select>
+          </div>
+          <div class="option grow">
+            <span class="label">Save to</span>
+            <div class="folder-row">
+              <span id="outputDir" class="folder" title=""></span>
+              <button type="button" id="changeFolder" class="btn btn-ghost small">Change</button>
+              <button type="button" id="openFolder" class="btn btn-ghost small">Open</button>
+            </div>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <section class="downloads">
+      <div class="downloads-head">
+        <h2>Downloads</h2>
+        <button id="clearFinished" class="btn btn-ghost small">Clear finished</button>
+      </div>
+      <ul id="list" class="list"></ul>
+      <p id="empty" class="empty">Paste a link above to start. Downloads show up here.</p>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+
+  <div style="text-align: right; padding: 20px; color: #666; font-size: 0.9em;">
+    developed by <strong>Mohamed </strong>
+  </div>
+
+  <script src="main.js"></script>
+</body>
+</html>
