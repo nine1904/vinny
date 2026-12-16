@@ -1,0 +1,24 @@
+/* Website-only additions to ui/style.css, which is shared with the desktop app. */
+
+[hidden] { display: none !important; }
+
+a.btn { text-decoration: none; display: inline-block; }
+
+.footer {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 0 22px 28px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.footer p { margin: 0 0 6px; }
+
+@media (max-width: 600px) {
+  main { padding: 14px 14px 24px; }
+  .footer { padding: 0 14px 24px; }
+  .url-row { flex-wrap: wrap; }
+  #url { flex: 1 0 100%; font-size: 16px; } /* below 16px, iPhones zoom in on focus */
+  .url-row .btn { flex: 1; }
+  .item { grid-template-columns: minmax(0, 1fr); }
+  .item-actions { grid-row: auto; grid-column: 1; margin-top: 4px; }
+}

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vinny'cius</title>
+  <meta name="description" content="Paste a YouTube, TikTok, Instagram, Facebook or X link and save it as MP4 or MP3." />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="web.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 4v10m0 0-4-4m4 4 4-4M6 19h12" /></svg>
+      </span>
+      <h1>Vinny'cius</h1>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <form id="downloadForm" autocomplete="off">
+        <label for="url" class="label">Video link</label>
+        <div class="url-row">
+          <input id="url" type="text" inputmode="url" spellcheck="false" autocapitalize="off"
+                 placeholder="Paste a YouTube, TikTok, Instagram, Facebook or X link" />
+          <button type="button" id="pasteBtn" class="btn btn-ghost">Paste</button>
+          <button type="submit" id="downloadBtn" class="btn btn-primary">Download</button>
+        </div>
+        <p id="formError" class="form-error" role="alert" hidden></p>
+
+        <div class="options">
+          <div class="option">
+            <span class="label" id="formatLabel">Format</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="formatLabel">
+              <label><input type="radio" name="format" value="video" checked /><span>Video (MP4)</span></label>
+              <label><input type="radio" name="format" value="audio" /><span>Audio (MP3)</span></label>
+            </div>
+          </div>
+          <div class="option">
+            <label for="quality" class="label">Quality</label>
+            <select id="quality">
+              <option value="1080">1080p</option>
+              <option value="720">720p</option>
+              <option value="480">480p</option>
+              <option value="360">360p</option>
+            </select>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <section class="downloads">
+      <div class="downloads-head">
+        <h2>Downloads</h2>
+        <button id="clearFinished" class="btn btn-ghost small">Clear finished</button>
+      </div>
+      <ul id="list" class="list"></ul>
+      <p id="empty" class="empty">Paste a link above to start. Downloads show up here.</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Only download videos you own or have permission to save. Files are deleted from the server shortly after they're ready.</p>
+    <p>developed by <strong>Mohamed</strong></p>
+  </footer>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="main.js"></script>
+</body>
+</html>

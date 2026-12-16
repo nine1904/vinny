@@ -1,0 +1,13 @@
+[package]
+name = "downloader-core"
+version = "0.1.0"
+description = "Runs yt-dlp and reports progress. Shared by the desktop app and the website."
+edition = "2021"
+rust-version = "1.77"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["process", "io-util", "rt", "time", "macros"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

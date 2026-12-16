@@ -1,2 +1,7 @@
 /src-tauri/target/
 /src-tauri/gen/
+/core/target/
+/core/Cargo.lock
+/server/target/
+/server/data/
+.env

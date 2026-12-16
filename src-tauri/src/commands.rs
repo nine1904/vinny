@@ -135,14 +135,15 @@ pub fn start_download(
 
     downloader::start(
         app,
+        id,
         Job {
-            id,
             url,
             format: parse_format(&format),
             max_height: parse_quality(&quality),
             output_dir,
             ytdlp: paths.ytdlp,
-            bin_dir: paths.bin_dir,
+            ffmpeg_dir: Some(paths.bin_dir),
+            extra_args: Vec::new(),
         },
     )
 }
