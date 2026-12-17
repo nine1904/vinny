@@ -1,0 +1,5 @@
+**/target
+.git
+.env
+server/data
+src-tauri
