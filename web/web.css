@@ -4,6 +4,9 @@
 
 a.btn { text-decoration: none; display: inline-block; }
 
+.app-download { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.app-download svg { width: 14px; height: 14px; fill: currentColor; }
+
 .footer {
   max-width: 980px;
   margin: 0 auto;

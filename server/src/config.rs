@@ -26,6 +26,8 @@ pub struct Config {
     pub keep_for: Duration,
     /// Set on Fly.io, which can run several copies of the app. Each one keeps its own jobs.
     pub machine_id: Option<String>,
+    /// Where the "Windows app" button leads.
+    pub desktop_download_url: String,
 }
 
 fn var<T: FromStr>(name: &str, default: T) -> T {
@@ -70,6 +72,10 @@ impl Config {
             max_video_secs: var("MAX_VIDEO_MINUTES", 120) * 60,
             job_timeout: Duration::from_secs(var("JOB_TIMEOUT_MINUTES", 30) * 60),
             keep_for: Duration::from_secs(var("KEEP_MINUTES", 30) * 60),
+            desktop_download_url: var(
+                "DESKTOP_DOWNLOAD_URL",
+                "https://github.com/nine1904/vinny/raw/main/setup/nsis/Vinny%27cius_0.1.0_x64-setup.exe".to_string(),
+            ),
             machine_id: std::env::var("FLY_MACHINE_ID")
                 .ok()
                 .filter(|m| !m.is_empty() && m.chars().all(|c| c.is_ascii_alphanumeric())),

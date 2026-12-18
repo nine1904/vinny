@@ -17,7 +17,7 @@ use std::time::Duration;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post, MethodRouter};
 use axum::{Json, Router};
 use downloader_core::Format;
@@ -163,6 +163,7 @@ fn router(jobs: Arc<Jobs>) -> Router {
         // The look is shared with the desktop app; web.css only adds to it.
         .route("/style.css", asset(CSS, include_str!("../../ui/style.css")))
         .route("/web.css", asset(CSS, include_str!("../../web/web.css")))
+        .route("/download/windows", get(|State(jobs): App| async move { Redirect::to(&jobs.cfg.desktop_download_url) }))
         .route("/healthz", get(|| async { "ok" }))
         .route("/api/downloads", post(create))
         .route("/api/downloads/{id}", get(status).delete(remove))
