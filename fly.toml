@@ -1,0 +1,36 @@
+# Fly.io settings for the website. Fly provides HTTPS itself, so Caddy isn't used here.
+app = "vinny"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  TRUST_PROXY = "true" # Fly's proxy adds the visitor's address last
+  # Files live on the machine's own disk, which is small, so keep the limits small too.
+  MAX_RUNNING = "2"
+  MAX_FILE_MB = "400"
+  MAX_STORAGE_MB = "3000"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 200
+    hard_limit = 250
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "30s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"

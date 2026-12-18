@@ -148,7 +148,11 @@ impl Jobs {
         }
 
         inner.recent.entry(ip).or_default().push(Instant::now());
-        let id = uuid::Uuid::new_v4().simple().to_string();
+        let mut id = uuid::Uuid::new_v4().simple().to_string();
+        if let Some(machine) = &cfg.machine_id {
+            // Lets any copy of the app tell which one owns this job. See `owner_elsewhere`.
+            id = format!("{machine}-{id}");
+        }
         let (tx, rx) = oneshot::channel();
         inner.jobs.insert(
             id.clone(),
@@ -346,6 +350,14 @@ impl Jobs {
         }
     }
 
+    /// On Fly.io: the machine that owns this job, if it isn't this one.
+    pub fn owner_elsewhere<'a>(&self, id: &'a str) -> Option<&'a str> {
+        let mine = self.cfg.machine_id.as_deref()?;
+        let (owner, _) = id.split_once('-')?;
+        (owner != mine && !owner.is_empty() && owner.chars().all(|c| c.is_ascii_alphanumeric()))
+            .then_some(owner)
+    }
+
     pub fn view(&self, id: &str) -> Option<View> {
         self.inner.lock().unwrap().jobs.get(id).map(|e| e.view.clone())
     }
@@ -465,6 +477,19 @@ mod tests {
         j.sweep();
         assert!(j.view(&done).is_none() && !j.dir(&done).exists());
         assert!(j.view(&active).is_some(), "running jobs stay");
+    }
+
+    #[test]
+    fn fly_jobs_are_sent_to_their_machine() {
+        let j = jobs("fly", |c| c.machine_id = Some("abc123".into()));
+        let (id, _r) = j.admit(ip("1.1.1.1")).unwrap();
+        assert!(id.starts_with("abc123-"));
+        assert_eq!(j.owner_elsewhere(&id), None, "own job");
+        assert_eq!(j.owner_elsewhere("def456-0f0f"), Some("def456"));
+        assert_eq!(j.owner_elsewhere("bad\r\nx-0f"), None);
+        assert_eq!(j.owner_elsewhere("0f0f0f"), None, "old ids stay local");
+        let local = jobs("local", |c| c.machine_id = None);
+        assert_eq!(local.owner_elsewhere("def456-0f0f"), None);
     }
 
     #[test]

@@ -116,6 +116,10 @@ docker compose up -d --build
 
 Caddy gets the HTTPS certificate automatically, and yt-dlp updates itself daily. Logs: `docker compose logs -f app`.
 
+### Or on Fly.io
+
+`fly.toml` is ready: deploy the repository from the Fly dashboard, or run `fly deploy`. Fly provides HTTPS, so Caddy isn't used. If Fly starts several machines, each request about a download is forwarded to the machine doing it. Files are kept on the machine's small built-in disk, so `fly.toml` sets lower limits (400 MB per file).
+
 ### Settings
 
 Set these under `environment:` in `compose.yaml`.
