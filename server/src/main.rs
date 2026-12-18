@@ -36,6 +36,13 @@ fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
 }
 
+/// On Fly.io, ask its proxy to send the request to the machine that owns the job.
+fn replay(jobs: &Jobs, id: &str) -> Option<Response> {
+    let owner = jobs.owner_elsewhere(id)?;
+    let value = HeaderValue::from_str(&format!("instance={owner}")).ok()?;
+    Some((StatusCode::CONFLICT, [("fly-replay", value)]).into_response())
+}
+
 fn not_found() -> Response {
     error(StatusCode::NOT_FOUND, "This download has expired. Start it again.")
 }
@@ -87,6 +94,9 @@ async fn create(
 }
 
 async fn status(State(jobs): App, Path(id): Path<String>) -> Response {
+    if let Some(r) = replay(&jobs, &id) {
+        return r;
+    }
     match jobs.view(&id) {
         Some(v) => ([(header::CACHE_CONTROL, "no-store")], Json(v)).into_response(),
         None => not_found(),
@@ -94,6 +104,9 @@ async fn status(State(jobs): App, Path(id): Path<String>) -> Response {
 }
 
 async fn remove(State(jobs): App, Path(id): Path<String>) -> Response {
+    if let Some(r) = replay(&jobs, &id) {
+        return r;
+    }
     if jobs.remove(&id) {
         StatusCode::NO_CONTENT.into_response()
     } else {
@@ -102,6 +115,9 @@ async fn remove(State(jobs): App, Path(id): Path<String>) -> Response {
 }
 
 async fn file(State(jobs): App, Path(id): Path<String>, req: Request) -> Response {
+    if let Some(r) = replay(&jobs, &id) {
+        return r;
+    }
     let Some((path, name)) = jobs.file(&id) else {
         return not_found();
     };

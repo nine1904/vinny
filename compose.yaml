@@ -1,0 +1,32 @@
+# Public website: the app, behind Caddy, which gets the HTTPS certificate by itself.
+# Put your domain in a file named .env next to this one:  DOMAIN=videos.example.com
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      TRUST_PROXY: "true" # safe here: only Caddy can reach the app
+    volumes:
+      - data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    pids_limit: 512
+    # No "ports" on purpose. Publishing one would let visitors bypass the limits.
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy # no error page while the app starts
+    command: caddy reverse-proxy --from ${DOMAIN:?Set DOMAIN in .env} --to app:8080
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy:/data
+
+volumes:
+  data:
+  caddy:

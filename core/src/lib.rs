@@ -151,7 +151,7 @@ fn parse_progress(rest: &str) -> Option<Progress> {
 /// Turn yt-dlp's error text into something a normal user understands.
 pub fn friendly_error(raw: &str) -> String {
     let l = raw.to_lowercase();
-    if l.contains("unsupported url") {
+    if l.contains("unsupported url") || l.contains("no suitable extractor") {
         "This link isn't supported. Make sure it points to a single video post.".into()
     } else if l.contains("requested format is not available") {
         "That quality isn't available for this video. Try \"Best\".".into()

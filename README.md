@@ -4,6 +4,8 @@ A Windows desktop app: paste a link from YouTube, TikTok, Instagram, Facebook or
 
 The heavy lifting is done by [yt-dlp](https://github.com/yt-dlp/yt-dlp) and ffmpeg. The app downloads both automatically on first launch into `%APPDATA%\com.videodownloader.app\bin\`, so the installer stays small.
 
+This repository also contains a **website version** of the same app. See [Website version](#website-version).
+
 ## Features
 
 - Paste a link → Download. Several downloads can run at once.
@@ -60,25 +62,25 @@ cargo test
 ## Project structure
 
 ```
-video-downloader-rs/
-├── README.md
-├── ui/                         # Frontend (shown in the WebView2 window)
-│   ├── index.html
-│   ├── style.css
-│   └── main.js                 # calls Rust commands, listens to progress events
-└── src-tauri/                  # Rust backend
-    ├── Cargo.toml
-    ├── build.rs
-    ├── tauri.conf.json         # window, bundle (NSIS + MSI) settings
-    ├── capabilities/default.json
-    ├── icons/
-    └── src/
-        ├── main.rs             # app entry, registers commands and state
-        ├── commands.rs         # functions the UI can call (start/cancel download, pick folder…)
-        ├── downloader.rs       # runs yt-dlp, parses progress, cancel, friendly errors
-        ├── engine.rs           # first-run download of yt-dlp.exe + ffmpeg.exe
-        ├── settings.rs         # save folder / format / quality (JSON in %APPDATA%)
-        └── error.rs            # error type sent to the UI as readable text
+├── core/        # Shared Rust code: runs yt-dlp, parses progress, cancel, friendly errors
+├── src-tauri/   # Desktop app (Rust + Tauri)
+│   └── src/
+│       ├── main.rs        # app entry, registers commands and state
+│       ├── commands.rs    # functions the UI can call (start/cancel download, pick folder…)
+│       ├── downloader.rs  # runs jobs through core and forwards events to the UI
+│       ├── engine.rs      # first-run download of yt-dlp.exe + ffmpeg.exe
+│       ├── settings.rs    # save folder / format / quality (JSON in %APPDATA%)
+│       └── error.rs       # error type sent to the UI as readable text
+├── ui/          # Desktop frontend. style.css is also used by the website
+├── server/      # Website backend (Rust + axum)
+│   └── src/
+│       ├── main.rs        # pages, API, security headers
+│       ├── jobs.rs        # queue, limits, file cleanup
+│       ├── links.rs       # which links are accepted
+│       └── config.rs      # settings from environment variables
+├── web/         # Website frontend
+├── Dockerfile   # Website image
+└── compose.yaml # Website + HTTPS (Caddy)
 ```
 
 ## How it works
@@ -87,6 +89,60 @@ video-downloader-rs/
 2. Rust starts `yt-dlp.exe` hidden (no console window), with a custom progress template so every progress line is machine-readable: `PROG|downloaded|total|estimate|speed|eta`.
 3. Rust reads yt-dlp's output and sends events to the UI: `download-info`, `download-progress`, `download-stage`, `download-done`, `download-error`, `download-cancelled`.
 4. Cancel kills the whole process tree (`taskkill /T /F`), so ffmpeg stops too.
+
+## Website version
+
+Visitors paste a link, the server downloads and converts the video, and the browser saves the finished file. Files are deleted from the server after 30 minutes.
+
+### Try it on your PC
+
+Run the desktop app once first, so yt-dlp and ffmpeg are installed. Then:
+
+```powershell
+cd server
+cargo run
+```
+
+Open http://127.0.0.1:8080. Tests: `cargo test` in `core` and in `server`.
+
+### Put it online
+
+You need a Linux server with Docker, and a domain whose DNS points to it (ports 80 and 443 open).
+
+```bash
+echo "DOMAIN=videos.example.com" > .env
+docker compose up -d --build
+```
+
+Caddy gets the HTTPS certificate automatically, and yt-dlp updates itself daily. Logs: `docker compose logs -f app`.
+
+### Or on Fly.io
+
+`fly.toml` is ready: deploy the repository from the Fly dashboard, or run `fly deploy`. Fly provides HTTPS, so Caddy isn't used. If Fly starts several machines, each request about a download is forwarded to the machine doing it. Files are kept on the machine's small built-in disk, so `fly.toml` sets lower limits (400 MB per file).
+
+### Settings
+
+Set these under `environment:` in `compose.yaml`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MAX_RUNNING` | 3 | Downloads running at the same time |
+| `MAX_QUEUED` | 30 | Downloads waiting before the site says it's busy |
+| `MAX_ACTIVE_PER_IP` | 2 | Downloads at once per visitor |
+| `MAX_HOURLY_PER_IP` | 20 | Downloads per hour per visitor |
+| `MAX_FILE_MB` | 1024 | Largest file |
+| `MAX_VIDEO_MINUTES` | 120 | Longest video |
+| `MAX_STORAGE_MB` | 20480 | Disk space for all files. Must be under the server's free space, and more than 2 × `MAX_FILE_MB` |
+| `KEEP_MINUTES` | 30 | How long a finished file stays available |
+| `JOB_TIMEOUT_MINUTES` | 30 | Stop a download after this long |
+| `TRUST_PROXY` | false | Read visitor addresses from `X-Forwarded-For`. Only with one proxy in front, as in `compose.yaml` |
+| `AUTO_UPDATE` | false (Docker: true) | Update yt-dlp daily |
+
+### Before you open it to the public
+
+- **YouTube often blocks data-center addresses** ("confirm you're not a bot"). Test on your real server before announcing the site. Updating yt-dlp doesn't reliably fix this.
+- **You are the operator.** Downloading can break platform terms and copyright law, and complaints go to you and your host. Get legal advice for your country, and publish terms of use and a contact for takedown requests.
+- **Bandwidth is used twice** per video: site → server → visitor. Check your host's traffic limits.
 
 ## Troubleshooting
 
