@@ -155,14 +155,23 @@ fn asset(content_type: &'static str, body: &'static str) -> MethodRouter<Arc<Job
     })
 }
 
+/// Icons rarely change, so browsers may keep them for a day.
+fn binary(content_type: &'static str, body: &'static [u8]) -> MethodRouter<Arc<Jobs>> {
+    get(move || async move {
+        ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, "public, max-age=86400")], body)
+    })
+}
+
 fn router(jobs: Arc<Jobs>) -> Router {
     const CSS: &str = "text/css; charset=utf-8";
     Router::new()
         .route("/", asset("text/html; charset=utf-8", include_str!("../../web/index.html")))
         .route("/main.js", asset("text/javascript; charset=utf-8", include_str!("../../web/main.js")))
-        // The look is shared with the desktop app; web.css only adds to it.
-        .route("/style.css", asset(CSS, include_str!("../../ui/style.css")))
+        .route("/style.css", asset(CSS, include_str!("../../web/style.css")))
         .route("/web.css", asset(CSS, include_str!("../../web/web.css")))
+        .route("/favicon.svg", binary("image/svg+xml", include_bytes!("../../web/favicon.svg")))
+        .route("/favicon.ico", binary("image/x-icon", include_bytes!("../../web/favicon.ico")))
+        .route("/apple-touch-icon.png", binary("image/png", include_bytes!("../../web/apple-touch-icon.png")))
         .route("/download/windows", get(|State(jobs): App| async move { Redirect::to(&jobs.cfg.desktop_download_url) }))
         .route("/healthz", get(|| async { "ok" }))
         .route("/api/downloads", post(create))
