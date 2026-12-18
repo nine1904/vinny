@@ -8,13 +8,36 @@ This repository also contains a **website version** of the same app. See [Websit
 
 ## Features
 
-- Paste a link → Download. Several downloads can run at once.
-- Video (MP4, best / 1080p / 720p / 480p / 360p) or audio only (MP3).
-- Live progress: percent, size, speed, time left; "Merging…" / "Converting…" stages.
-- Cancel (kills yt-dlp and ffmpeg instantly), Retry, Show in folder.
-- Remembers your save folder, format and quality.
-- Clear error messages (unsupported link, private video, rate-limited, no internet…).
-- "Update engine" button: runs `yt-dlp -U`. Sites change often; this fixes most sudden failures.
+A download manager in the style of Internet Download Manager:
+
+- **Any file, faster**: http(s) files are split into parts and downloaded over several
+  connections at once (1–32, default 8). When a connection finishes, it takes over half of
+  the biggest part still running, so all connections stay busy until the end.
+- **Pause and resume**, even after closing the app or a crash, when the server supports it.
+  The details pane says whether a download can resume, and shows which parts are done.
+- **Queue**: set how many downloads run at once; the rest wait. "Add to queue" adds without starting.
+- **Scheduler**: start all unfinished downloads at a set time and days, and optionally stop them later.
+- **Speed limit** for all downloads together.
+- **Categories**: files are sorted into Video, Music, Documents, Compressed, Programs, Images
+  or General subfolders, with a sidebar to filter them.
+- **Clipboard watching**: copy a link to a file or a video page and the app offers to download it.
+- **Browser integration** (Chrome / Edge extension in `browser-extension/`): right-click
+  "Download with Vinny'cius" on links, videos and pages, "Download all files linked on this page",
+  and optionally catch every browser download. Cookies and referrer are passed along, so
+  downloads that need a login work.
+- **Video sites** (YouTube, TikTok, Instagram, Facebook, X, Vimeo…): downloaded as MP4 or MP3
+  through yt-dlp and ffmpeg. "Update engine" runs `yt-dlp -U`, which fixes most sudden failures.
+- Batch add (one link per line), "Change address" for expired links, "Download again", search,
+  multi-select (Ctrl/Shift-click, Ctrl+A), Delete key, Ctrl+V to paste links, Ctrl+N to add.
+
+### Browser extension
+
+1. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
+2. **Load unpacked** → pick the `browser-extension` folder. The installed app has a copy:
+   *Options → How to install the browser extension → Open that folder*.
+3. The extension talks to the app on `127.0.0.1:47321`. The app only accepts requests
+   from browser extensions there, never from web pages, and asks before starting a
+   download unless you turn that off in Options.
 
 ## 1. Install prerequisites (Windows, one time)
 
@@ -47,8 +70,8 @@ cargo tauri build
 
 The installers are written to:
 
-- `src-tauri\target\release\bundle\nsis\Vinny'cius_0.1.0_x64-setup.exe`
-- `src-tauri\target\release\bundle\msi\Vinny'cius_0.1.0_x64_en-US.msi`
+- `src-tauri\target\release\bundle\nsis\Vinny'cius_0.2.0_x64-setup.exe`
+- `src-tauri\target\release\bundle\msi\Vinny'cius_0.2.0_x64_en-US.msi`
 
 Without code signing, Windows SmartScreen shows a warning the first time ("More info → Run anyway"). That's normal for unsigned apps.
 

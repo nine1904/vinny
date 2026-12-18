@@ -1,7 +1,7 @@
 [package]
 name = "video-downloader"
-version = "0.1.0"
-description = "Download videos from YouTube, TikTok, Instagram, Facebook and X by pasting a link"
+version = "0.2.0"
+description = "Download manager: accelerated multi-connection downloads, pause/resume, queue, scheduler, browser integration, and video-site downloads"
 edition = "2021"
 rust-version = "1.77"
 
@@ -14,11 +14,16 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["process", "io-util", "sync", "fs", "time", "macros"] }
+tokio = { version = "1", features = ["process", "io-util", "sync", "fs", "time", "macros", "net", "rt-multi-thread"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "stream"] }
 futures-util = "0.3"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 thiserror = "2"
+arboard = { version = "3", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_IO", "Win32_System_Ioctl"] }
 
 [profile.release]
 opt-level = "s"

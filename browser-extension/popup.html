@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { width: 270px; margin: 0; padding: 14px; font: 13px/1.45 "Segoe UI", system-ui, sans-serif; color: #1b1b1f; background: #fff; }
+    @media (prefers-color-scheme: dark) { body { color: #ececf1; background: #1d1d21; } }
+    h1 { font-size: 14px; margin: 0 0 8px; }
+    .status { font-size: 12px; margin-bottom: 12px; }
+    .ok { color: #1f9d55; } .bad { color: #d33a2c; }
+    label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; margin-bottom: 12px; }
+    small { display: block; color: #8a8a96; }
+    button { width: 100%; padding: 7px; border: 0; border-radius: 7px; background: #e84c3d; color: #fff; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+  </style>
+</head>
+<body>
+  <h1>Vinny'cius</h1>
+  <div id="status" class="status">Checking the app…</div>
+  <label><input type="checkbox" id="catch" />
+    <span>Catch browser downloads<small>Every file download goes to Vinny'cius instead. If the app isn't running, the browser downloads it as usual.</small></span>
+  </label>
+  <button id="sendPage">Download video from this page</button>
+  <script src="popup.js"></script>
+</body>
+</html>

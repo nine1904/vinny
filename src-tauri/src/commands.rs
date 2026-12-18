@@ -3,14 +3,15 @@
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager as _, State};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
 
-use crate::downloader::{self, Downloads, Format, Job};
+use crate::bridge::Pending;
 use crate::engine::{self, Engine, EngineStatus};
 use crate::error::AppError;
 use crate::settings::{self, Settings, SettingsState};
+use crate::tasks::{self, Manager, NewTask, Task};
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, SettingsState>) -> Settings {
@@ -18,16 +19,23 @@ pub fn get_settings(state: State<'_, SettingsState>) -> Settings {
 }
 
 #[tauri::command]
-pub fn save_settings(app: AppHandle, settings: Settings) -> Result<(), AppError> {
+pub fn save_settings(app: AppHandle, mut settings: Settings) -> Result<Settings, AppError> {
+    settings.normalize();
     settings::save(&app, &settings)?;
-    *app.state::<SettingsState>().0.lock().unwrap() = settings;
-    Ok(())
+    app.state::<Manager>().limiter.set(settings.speed_limit_kbps * 1024);
+    *app.state::<SettingsState>().0.lock().unwrap() = settings.clone();
+    // More slots may be free now.
+    tasks::pump(&app);
+    Ok(settings)
 }
 
 /// Opens the Windows folder picker. Returns the new folder, or None if cancelled.
+/// With `remember`, it becomes the default download folder.
 #[tauri::command]
-pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, AppError> {
-    let current = app.state::<SettingsState>().0.lock().unwrap().output_dir.clone();
+pub async fn pick_folder(app: AppHandle, start_in: Option<String>, remember: bool) -> Result<Option<String>, AppError> {
+    let current = start_in
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| app.state::<SettingsState>().0.lock().unwrap().output_dir.clone());
     let (tx, rx) = oneshot::channel();
     let mut dialog = app.dialog().file().set_title("Choose where to save downloads");
     if !current.is_empty() {
@@ -41,6 +49,9 @@ pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, AppError> {
         return Ok(None);
     };
     let folder = picked.to_string();
+    if !remember {
+        return Ok(Some(folder));
+    }
 
     let updated = {
         let state = app.state::<SettingsState>();
@@ -69,7 +80,7 @@ pub async fn update_engine(engine: State<'_, Engine>) -> Result<String, AppError
         .paths()
         .ok_or_else(|| AppError::msg("The download engine isn't set up yet."))?;
     let mut cmd = tokio::process::Command::new(&paths.ytdlp);
-    cmd.args(downloader::COMMON_ARGS).arg("-U").stdin(Stdio::null());
+    cmd.args(downloader_core::COMMON_ARGS).arg("-U").stdin(Stdio::null());
     #[cfg(windows)]
     cmd.creation_flags(engine::CREATE_NO_WINDOW);
     let out = cmd.output().await?;
@@ -92,65 +103,173 @@ pub async fn update_engine(engine: State<'_, Engine>) -> Result<String, AppError
     }
 }
 
-fn parse_format(format: &str) -> Format {
-    if format == "audio" {
-        Format::Audio
-    } else {
-        Format::Video
-    }
-}
-
-fn parse_quality(quality: &str) -> Option<u32> {
-    quality.parse::<u32>().ok().filter(|h| *h >= 144)
-}
-
-fn validate_url(url: &str) -> Result<String, AppError> {
-    let url = url.trim();
-    let lower = url.to_lowercase();
-    if url.is_empty() {
-        return Err(AppError::msg("Paste a video link first."));
-    }
-    if !(lower.starts_with("http://") || lower.starts_with("https://")) || url.contains(char::is_whitespace) {
-        return Err(AppError::msg(
-            "That doesn't look like a link. It should start with https://",
-        ));
-    }
-    Ok(url.to_string())
+#[tauri::command]
+pub fn list_tasks(m: State<'_, Manager>) -> Vec<Task> {
+    m.list()
 }
 
 #[tauri::command]
-pub fn start_download(
+pub fn add_tasks(app: AppHandle, m: State<'_, Manager>, items: Vec<NewTask>, start: bool) -> Result<Vec<Task>, AppError> {
+    if items.is_empty() {
+        return Err(AppError::msg("Paste at least one link."));
+    }
+    m.add(&app, items, start)
+}
+
+/// Choices the user made in the "add download" window for a link from the browser.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserChoice {
+    token: String,
+    #[serde(default)]
+    file_name: String,
+    #[serde(default)]
+    kind: String,
+}
+
+/// Add links that came from the browser extension, with their cookies and referrer.
+#[tauri::command]
+pub fn add_browser_tasks(
     app: AppHandle,
-    id: String,
-    url: String,
+    m: State<'_, Manager>,
+    pending: State<'_, Pending>,
+    choices: Vec<BrowserChoice>,
+    save_dir: String,
     format: String,
     quality: String,
-) -> Result<(), AppError> {
-    let url = validate_url(&url)?;
-    let paths = app.state::<Engine>().paths().ok_or_else(|| {
-        AppError::msg("The download engine is still being set up. Try again in a moment.")
-    })?;
-    let output_dir = PathBuf::from(app.state::<SettingsState>().0.lock().unwrap().output_dir.clone());
-    std::fs::create_dir_all(&output_dir)?;
+    start: bool,
+) -> Result<Vec<Task>, AppError> {
+    let items: Vec<NewTask> = {
+        let mut map = pending.0.lock().unwrap();
+        choices
+            .into_iter()
+            .filter_map(|c| {
+                let mut n = map.remove(&c.token)?;
+                if !c.file_name.trim().is_empty() {
+                    n.file_name = c.file_name;
+                }
+                if !c.kind.is_empty() {
+                    n.kind = c.kind;
+                }
+                n.save_dir = save_dir.clone();
+                n.format = format.clone();
+                n.quality = quality.clone();
+                Some(n)
+            })
+            .collect()
+    };
+    if items.is_empty() {
+        return Err(AppError::msg("Those links are no longer available. Send them from the browser again."));
+    }
+    m.add(&app, items, start)
+}
 
-    downloader::start(
-        app,
-        id,
-        Job {
-            url,
-            format: parse_format(&format),
-            max_height: parse_quality(&quality),
-            output_dir,
-            ytdlp: paths.ytdlp,
-            ffmpeg_dir: Some(paths.bin_dir),
-            extra_args: Vec::new(),
-        },
+#[tauri::command]
+pub fn discard_browser_tasks(pending: State<'_, Pending>, tokens: Vec<String>) {
+    let mut map = pending.0.lock().unwrap();
+    for t in tokens {
+        map.remove(&t);
+    }
+}
+
+/// Start (or resume) tasks. No ids = every unfinished task ("start queue").
+#[tauri::command]
+pub fn start_tasks(app: AppHandle, m: State<'_, Manager>, ids: Option<Vec<String>>) {
+    m.start(&app, ids.as_deref());
+}
+
+/// Pause tasks. No ids = all.
+#[tauri::command]
+pub fn pause_tasks(app: AppHandle, m: State<'_, Manager>, ids: Option<Vec<String>>) {
+    m.pause(&app, ids.as_deref());
+}
+
+#[tauri::command]
+pub fn remove_tasks(app: AppHandle, m: State<'_, Manager>, ids: Vec<String>, delete_files: bool) {
+    m.remove(&app, &ids, delete_files);
+}
+
+/// Restart a failed or finished task from the beginning.
+#[tauri::command]
+pub fn redownload_task(app: AppHandle, m: State<'_, Manager>, id: String) -> Result<Vec<Task>, AppError> {
+    let t = m.list().into_iter().find(|t| t.id == id).ok_or_else(|| AppError::msg("That download is gone."))?;
+    m.remove(&app, &[id], false);
+    let kind = if t.kind == tasks::Kind::Media { "media" } else { "file" };
+    m.add(
+        &app,
+        vec![NewTask { url: t.url, kind: kind.into(), save_dir: t.save_dir, format: t.format, quality: t.quality, ..Default::default() }],
+        true,
     )
 }
 
+/// Give a download a fresh address (expired links), keeping what was downloaded.
 #[tauri::command]
-pub fn cancel_download(downloads: State<'_, Downloads>, id: String) -> bool {
-    downloads.cancel(&id)
+pub fn set_task_url(app: AppHandle, m: State<'_, Manager>, id: String, url: String) -> Result<(), AppError> {
+    m.set_url(&app, &id, &url)
+}
+
+/// What the server says about a link, for the "add download" window.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkInfo {
+    kind: &'static str,
+    file_name: String,
+    total: Option<u64>,
+    resumable: bool,
+    category: String,
+}
+
+#[tauri::command]
+pub async fn probe_link(url: String) -> Result<LinkInfo, AppError> {
+    let url = tasks::check_url(&url)?;
+    if tasks::is_media_site(&url) {
+        return Ok(LinkInfo { kind: "media", file_name: String::new(), total: None, resumable: true, category: "Video".into() });
+    }
+    let client = reqwest::Client::builder()
+        .user_agent(tasks::BROWSER_UA)
+        .timeout(std::time::Duration::from_secs(15))
+        .build()?;
+    let src = crate::accel::Source { client, url: url.clone(), headers: Vec::new() };
+    let p = crate::accel::probe(&src).await.map_err(AppError::msg)?;
+    let mut name = p.file_name.unwrap_or_else(|| "download".into());
+    if crate::accel::split_ext(&name).1.is_empty() {
+        if let Some(ext) = p.content_type.as_deref().and_then(crate::accel::ext_for_type) {
+            name = format!("{name}.{ext}");
+        }
+    }
+    // A web page, not a file: probably a video page yt-dlp understands.
+    let kind = if p.content_type.as_deref() == Some("text/html") { "media" } else { "file" };
+    Ok(LinkInfo { kind, category: tasks::category_of(&name).into(), file_name: name, total: p.total, resumable: p.resumable })
+}
+
+/// Open a finished file with its default app.
+#[tauri::command]
+pub fn open_file(path: String) -> Result<(), AppError> {
+    let p = PathBuf::from(&path);
+    if !p.is_file() {
+        return Err(AppError::msg("That file no longer exists."));
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer").arg(&p).spawn()?;
+    }
+    #[cfg(target_os = "macos")]
+    std::process::Command::new("open").arg(&p).spawn()?;
+    #[cfg(all(unix, not(target_os = "macos")))]
+    std::process::Command::new("xdg-open").arg(&p).spawn()?;
+    Ok(())
+}
+
+/// Show the bundled browser extension folder, for "Load unpacked" in Chrome or Edge.
+#[tauri::command]
+pub fn open_extension_folder(app: AppHandle) -> Result<String, AppError> {
+    let dir = app.path().resource_dir()?.join("browser-extension");
+    if !dir.is_dir() {
+        return Err(AppError::msg("The browser-extension folder is missing from the installation."));
+    }
+    let shown = dir.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    reveal_path(shown.clone())?;
+    Ok(shown)
 }
 
 /// Find a download by the " [video id].ext" ending of its name. Older versions saved
@@ -210,15 +329,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn urls() {
-        assert!(validate_url("https://www.tiktok.com/@a/video/1").is_ok());
-        assert_eq!(validate_url("  https://x.com/a/status/1 ").unwrap(), "https://x.com/a/status/1");
-        assert!(validate_url("").is_err());
-        assert!(validate_url("youtube.com/watch?v=1").is_err());
-        assert!(validate_url("https://a.com/x --exec calc").is_err());
-    }
-
-    #[test]
     fn finds_file_when_saved_title_is_mangled() {
         let dir = std::env::temp_dir().join(format!("vd-reveal-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -231,13 +341,5 @@ mod tests {
         assert_eq!(found, Some(real));
         assert_eq!(other_id, None);
         assert_eq!(no_id, None);
-    }
-
-    #[test]
-    fn quality() {
-        assert_eq!(parse_quality("best"), None);
-        assert_eq!(parse_quality("720"), Some(720));
-        assert_eq!(parse_format("audio"), Format::Audio);
-        assert_eq!(parse_format("anything"), Format::Video);
     }
 }
