@@ -136,6 +136,7 @@ Set these under `environment:` in `compose.yaml`.
 | `KEEP_MINUTES` | 30 | How long a finished file stays available |
 | `JOB_TIMEOUT_MINUTES` | 30 | Stop a download after this long |
 | `TRUST_PROXY` | false | Read visitor addresses from `X-Forwarded-For`. Only with one proxy in front, as in `compose.yaml` |
+| `DESKTOP_DOWNLOAD_URL` | the installer in `setup/nsis` on GitHub | Where the **Windows app** button leads |
 | `AUTO_UPDATE` | false (Docker: true) | Update yt-dlp daily |
 
 ### Before you open it to the public
