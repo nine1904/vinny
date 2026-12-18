@@ -14,71 +14,262 @@
       </span>
       <h1>Vinny'cius</h1>
     </div>
+    <nav class="toolbar" aria-label="Actions">
+      <button id="tbAdd" class="tool tool-primary" title="Add a download (Ctrl+N)">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Add URL</span></button>
+      <button id="tbResume" class="tool" title="Start or resume the selected downloads">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>Resume</span></button>
+      <button id="tbPause" class="tool" title="Pause the selected downloads">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg><span>Pause</span></button>
+      <button id="tbDelete" class="tool" title="Delete the selected downloads (Del)">
+        <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg><span>Delete</span></button>
+      <span class="sep"></span>
+      <button id="tbStartAll" class="tool" title="Start every unfinished download">
+        <svg viewBox="0 0 24 24"><path d="M5 5v14l7-7zM13 5v14l7-7z"/></svg><span>Start all</span></button>
+      <button id="tbPauseAll" class="tool" title="Pause every download">
+        <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></svg><span>Stop all</span></button>
+      <span class="sep"></span>
+      <button id="tbScheduler" class="tool" title="Download at a set time">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg><span>Scheduler</span></button>
+      <button id="tbOptions" class="tool" title="Options">
+        <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Options</span></button>
+    </nav>
     <div class="engine">
-      <span id="engineStatus" class="pill pill-busy">Starting…</span>
+      <span id="engineStatus" class="pill pill-busy" title="">Starting…</span>
       <button id="retryEngine" class="btn btn-ghost small" hidden>Retry setup</button>
-      <button id="updateEngine" class="btn btn-ghost small" title="Update yt-dlp — fixes most sudden download failures">Update engine</button>
+      <button id="updateEngine" class="btn btn-ghost small" title="Update yt-dlp: fixes most sudden video-site failures">Update engine</button>
     </div>
   </header>
 
-  <main>
-    <section class="card">
-      <form id="downloadForm" autocomplete="off">
-        <label for="url" class="label">Video link</label>
-        <div class="url-row">
-          <input id="url" type="text" spellcheck="false"
-                 placeholder="Paste a YouTube, TikTok, Instagram, Facebook or X link" />
-          <button type="button" id="pasteBtn" class="btn btn-ghost">Paste</button>
-          <button type="submit" id="downloadBtn" class="btn btn-primary">Download</button>
-        </div>
-        <p id="formError" class="form-error" role="alert" hidden></p>
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <div class="side-title">Categories</div>
+      <button class="side-item active" data-filter="all">All downloads<span class="count"></span></button>
+      <button class="side-item" data-filter="cat:Compressed">Compressed<span class="count"></span></button>
+      <button class="side-item" data-filter="cat:Documents">Documents<span class="count"></span></button>
+      <button class="side-item" data-filter="cat:Music">Music<span class="count"></span></button>
+      <button class="side-item" data-filter="cat:Programs">Programs<span class="count"></span></button>
+      <button class="side-item" data-filter="cat:Video">Video<span class="count"></span></button>
+      <button class="side-item" data-filter="cat:Images">Images<span class="count"></span></button>
+      <button class="side-item" data-filter="cat:General">General<span class="count"></span></button>
+      <div class="side-title">Status</div>
+      <button class="side-item" data-filter="unfinished">Unfinished<span class="count"></span></button>
+      <button class="side-item" data-filter="finished">Finished<span class="count"></span></button>
+      <button class="side-item" data-filter="queue">In queue<span class="count"></span></button>
+    </aside>
 
-        <div class="options">
-          <div class="option">
-            <span class="label">Format</span>
-            <div class="segmented" role="radiogroup">
-              <label><input type="radio" name="format" value="video" checked /><span>Video (MP4)</span></label>
-              <label><input type="radio" name="format" value="audio" /><span>Audio (MP3)</span></label>
-            </div>
+    <section class="main">
+      <div class="filterbar">
+        <input id="search" type="search" placeholder="Search downloads" spellcheck="false" />
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th class="c-name">File name</th>
+              <th class="c-size">Size</th>
+              <th class="c-status">Status</th>
+              <th class="c-speed">Speed</th>
+              <th class="c-eta">Time left</th>
+              <th class="c-added">Added</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div id="empty" class="empty">
+          <p><strong>No downloads yet.</strong></p>
+          <p>Click <em>Add URL</em>, press <kbd>Ctrl</kbd>+<kbd>V</kbd>, copy a download link anywhere,
+            or use the browser extension.</p>
+        </div>
+      </div>
+
+      <div id="details" class="details" hidden>
+        <div class="details-head">
+          <div class="details-title" id="dTitle"></div>
+          <div class="details-actions" id="dActions"></div>
+        </div>
+        <div class="segbar" id="dSegbar" title="Each block is one part of the file. Dark parts are downloaded."></div>
+        <dl class="details-grid">
+          <dt>Address</dt><dd id="dUrl" class="mono"></dd>
+          <dt>Saved to</dt><dd id="dPath" class="mono"></dd>
+          <dt>Progress</dt><dd id="dProgress"></dd>
+          <dt>Resume</dt><dd id="dResume"></dd>
+        </dl>
+      </div>
+    </section>
+  </div>
+
+  <footer class="statusbar">
+    <span id="sbActive">No active downloads</span>
+    <span id="sbSpeed"></span>
+    <span id="sbLimit"></span>
+    <span id="sbSchedule"></span>
+    <span class="credit">developed by <strong>Mohamed</strong></span>
+  </footer>
+
+  <!-- Add download -->
+  <dialog id="addDlg" class="dlg">
+    <form method="dialog" id="addForm" autocomplete="off">
+      <h2 id="addTitle">Add download</h2>
+      <label class="label" for="addUrls">Link(s): one per line</label>
+      <textarea id="addUrls" rows="4" spellcheck="false"
+        placeholder="https://example.com/file.zip&#10;https://www.youtube.com/watch?v=…"></textarea>
+      <div id="addBrowserList" class="browser-list" hidden></div>
+      <p id="addInfo" class="hint"></p>
+
+      <div class="row" id="addNameRow">
+        <label class="label" for="addName">Save as</label>
+        <input id="addName" type="text" spellcheck="false" placeholder="Name from the server" />
+      </div>
+
+      <div class="row two">
+        <div>
+          <span class="label">Type</span>
+          <div class="segmented" role="radiogroup" aria-label="Type">
+            <label><input type="radio" name="addKind" value="auto" checked /><span>Auto</span></label>
+            <label><input type="radio" name="addKind" value="file" /><span>File</span></label>
+            <label><input type="radio" name="addKind" value="media" /><span>Video page</span></label>
           </div>
-          <div class="option">
-            <label for="quality" class="label">Quality</label>
-            <select id="quality">
-              <option value="best">Best available</option>
+        </div>
+        <div id="addMediaOpts">
+          <span class="label">Video page as</span>
+          <div class="inline">
+            <select id="addFormat">
+              <option value="video">Video (MP4)</option>
+              <option value="audio">Audio (MP3)</option>
+            </select>
+            <select id="addQuality">
+              <option value="best">Best</option>
               <option value="1080">1080p</option>
               <option value="720">720p</option>
               <option value="480">480p</option>
               <option value="360">360p</option>
             </select>
           </div>
-          <div class="option grow">
-            <span class="label">Save to</span>
-            <div class="folder-row">
-              <span id="outputDir" class="folder" title=""></span>
-              <button type="button" id="changeFolder" class="btn btn-ghost small">Change</button>
-              <button type="button" id="openFolder" class="btn btn-ghost small">Open</button>
-            </div>
-          </div>
         </div>
-      </form>
-    </section>
-
-    <section class="downloads">
-      <div class="downloads-head">
-        <h2>Downloads</h2>
-        <button id="clearFinished" class="btn btn-ghost small">Clear finished</button>
       </div>
-      <ul id="list" class="list"></ul>
-      <p id="empty" class="empty">Paste a link above to start. Downloads show up here.</p>
-    </section>
-  </main>
 
+      <div class="row">
+        <span class="label">Save to</span>
+        <div class="folder-row">
+          <span id="addFolder" class="folder"></span>
+          <button type="button" id="addFolderBtn" class="btn btn-ghost small">Change</button>
+          <button type="button" id="addFolderReset" class="btn btn-ghost small" hidden>Use default</button>
+        </div>
+      </div>
+
+      <p id="addError" class="form-error" role="alert" hidden></p>
+      <div class="dlg-buttons">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="button" id="addLater" class="btn btn-ghost">Add to queue</button>
+        <button type="submit" id="addNow" class="btn btn-primary">Download now</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Options -->
+  <dialog id="optDlg" class="dlg">
+    <form method="dialog" id="optForm">
+      <h2>Options</h2>
+      <div class="opt-grid">
+        <label for="optConn">Connections per file</label>
+        <select id="optConn">
+          <option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option>
+        </select>
+        <label for="optMax">Downloads at the same time</label>
+        <select id="optMax">
+          <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+          <option>6</option><option>8</option><option>10</option>
+        </select>
+        <label for="optLimit">Speed limit (KB/s, 0 = none)</label>
+        <input id="optLimit" type="number" min="0" step="50" />
+        <span class="label-like">Default folder</span>
+        <div class="folder-row">
+          <span id="optFolder" class="folder"></span>
+          <button type="button" id="optFolderBtn" class="btn btn-ghost small">Change</button>
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="optSort" /> Sort files into folders by type (Video, Music, Programs…)</label>
+      <label class="check"><input type="checkbox" id="optClip" /> Offer to download links I copy</label>
+      <label class="check"><input type="checkbox" id="optBrowser" /> Take downloads from the browser extension</label>
+      <label class="check"><input type="checkbox" id="optConfirm" /> Ask before starting links from the browser</label>
+      <details class="help">
+        <summary>How to install the browser extension</summary>
+        <ol>
+          <li>Open <code>chrome://extensions</code> (Chrome) or <code>edge://extensions</code> (Edge).</li>
+          <li>Turn on <em>Developer mode</em>.</li>
+          <li>Click <em>Load unpacked</em> and pick the <code>browser-extension</code> folder that comes with the app.
+            <button type="button" id="optExtFolder" class="btn btn-ghost small">Open that folder</button></li>
+          <li>Right-click any link or video page and choose <em>Download with Vinny'cius</em>. Turn on
+            <em>Catch browser downloads</em> in the extension's menu to send every download here.</li>
+        </ol>
+      </details>
+      <div class="dlg-buttons">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Scheduler -->
+  <dialog id="schedDlg" class="dlg">
+    <form method="dialog" id="schedForm">
+      <h2>Scheduler</h2>
+      <p class="hint">Starts every unfinished download at a set time, for example at night.</p>
+      <label class="check"><input type="checkbox" id="schedOn" /> Use the scheduler</label>
+      <div class="opt-grid">
+        <label for="schedStart">Start at</label>
+        <input id="schedStart" type="time" required />
+        <label for="schedStop">Stop at (optional)</label>
+        <input id="schedStop" type="time" />
+      </div>
+      <span class="label">On</span>
+      <div class="days" id="schedDays">
+        <label><input type="checkbox" value="0" /><span>Mon</span></label>
+        <label><input type="checkbox" value="1" /><span>Tue</span></label>
+        <label><input type="checkbox" value="2" /><span>Wed</span></label>
+        <label><input type="checkbox" value="3" /><span>Thu</span></label>
+        <label><input type="checkbox" value="4" /><span>Fri</span></label>
+        <label><input type="checkbox" value="5" /><span>Sat</span></label>
+        <label><input type="checkbox" value="6" /><span>Sun</span></label>
+      </div>
+      <p class="hint">The app must be running at that time.</p>
+      <div class="dlg-buttons">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Delete -->
+  <dialog id="delDlg" class="dlg small">
+    <form method="dialog" id="delForm">
+      <h2 id="delTitle">Delete downloads?</h2>
+      <p class="hint">Unfinished downloads lose their progress.</p>
+      <label class="check"><input type="checkbox" id="delFiles" /> Also delete finished files from disk</label>
+      <div class="dlg-buttons">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-danger">Delete</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Change address -->
+  <dialog id="urlDlg" class="dlg small">
+    <form method="dialog" id="urlForm">
+      <h2>Change address</h2>
+      <p class="hint">Link expired? Paste a fresh one for the same file. The download continues where it stopped.</p>
+      <input id="urlInput" type="text" spellcheck="false" />
+      <p id="urlError" class="form-error" hidden></p>
+      <div class="dlg-buttons">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="menu" class="menu" role="menu" hidden></div>
   <div id="toast" class="toast" role="status" hidden></div>
-
-
-  <div style="text-align: right; padding: 20px; color: #666; font-size: 0.9em;">
-    developed by <strong>Mohamed </strong>
-  </div>
 
   <script src="main.js"></script>
 </body>

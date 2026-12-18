@@ -74,7 +74,7 @@ impl Config {
             keep_for: Duration::from_secs(var("KEEP_MINUTES", 30) * 60),
             desktop_download_url: var(
                 "DESKTOP_DOWNLOAD_URL",
-                "https://github.com/nine1904/vinny/raw/main/setup/nsis/Vinny%27cius_0.1.0_x64-setup.exe".to_string(),
+                "https://github.com/nine1904/vinny/raw/main/setup/nsis/Vinny%27cius_0.2.0_x64-setup.exe".to_string(),
             ),
             machine_id: std::env::var("FLY_MACHINE_ID")
                 .ok()
