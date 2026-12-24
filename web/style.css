@@ -115,7 +115,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
   transition: all .16s var(--ease);
 }
 .chip:hover { color: var(--text); border-color: var(--border-strong); }
-.chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: #ffb0a7; }
+.chip[aria-pressed="true"], .chip.is-active { background: var(--accent-soft); border-color: var(--accent); color: #ffb0a7; }
+
+.provider-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 clamp(16px, 4vw, 48px); margin: -2px 0 18px; }
+.provider-chips .chip { padding: 6px 13px; font-size: 12px; }
 
 .eyebrow { margin: 0 0 4px; color: var(--accent); font-size: 11px; letter-spacing: .16em; font-weight: 800; }
 

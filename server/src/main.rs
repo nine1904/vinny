@@ -23,7 +23,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post, MethodRouter};
 use axum::{Json, Router};
 use downloader_core::Format;
-use moviebox_tui::providers::models::{ProviderError, ProviderKind};
+use moviebox_tui::providers::models::{ProviderError, ProviderKind, Release, ResolutionIntent};
 use moviebox_tui::service::MovieBoxService;
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde::Deserialize;
@@ -42,9 +42,18 @@ struct AppState {
 }
 
 struct CatalogSource {
-    url: String,
-    headers: Vec<(String, String)>,
     filename: String,
+    kind: SourceKind,
+}
+
+enum SourceKind {
+    /// A ready-to-download file URL (MovieBox, Dramachi).
+    Direct {
+        url: String,
+        headers: Vec<(String, String)>,
+    },
+    /// A 4KHDHub release whose hoster link is resolved to a direct URL at download time.
+    FourkDeferred(Box<Release>),
 }
 
 impl AppState {
@@ -277,45 +286,55 @@ async fn catalog_releases(
     // provider serves one real file per resolution; we list exactly what it offers.
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for release in releases {
-        let Some(mirror) = release.mirrors.iter().find(|mirror| mirror.direct_file) else {
-            continue;
-        };
-        let Ok(url) = url::Url::parse(&mirror.resolver_url) else {
-            continue;
-        };
-        if url.scheme() != "https"
-            || url.host_str().is_none()
-            || !url.username().is_empty()
-            || url.password().is_some()
-        {
-            continue;
-        }
         let quality = release.quality.clone().unwrap_or_default();
         let codec = release.codec.clone().unwrap_or_default();
         let lang = release.language.clone().unwrap_or_default();
+
+        // MovieBox / Dramachi hand back a ready file URL; 4KHDHub hands back a hoster
+        // link we resolve to a direct URL only when the download actually starts.
+        let kind = if let Some(mirror) = release.mirrors.iter().find(|mirror| mirror.direct_file) {
+            let Ok(url) = url::Url::parse(&mirror.resolver_url) else {
+                continue;
+            };
+            if url.scheme() != "https"
+                || url.host_str().is_none()
+                || !url.username().is_empty()
+                || url.password().is_some()
+            {
+                continue;
+            }
+            let headers: Vec<(String, String)> = mirror
+                .headers
+                .iter()
+                .filter(|(name, value)| {
+                    matches!(
+                        name.to_ascii_lowercase().as_str(),
+                        "user-agent" | "referer" | "origin" | "cookie" | "authorization"
+                    ) && !value.chars().any(char::is_control)
+                })
+                .cloned()
+                .collect();
+            SourceKind::Direct {
+                url: url.into(),
+                headers,
+            }
+        } else if provider == ProviderKind::FourKHdHub && !release.mirrors.is_empty() {
+            SourceKind::FourkDeferred(Box::new(release.clone()))
+        } else {
+            continue;
+        };
+
         if !seen.insert(format!("{quality}|{codec}|{lang}")) {
             continue;
         }
-        let headers: Vec<(String, String)> = mirror
-            .headers
-            .iter()
-            .filter(|(name, value)| {
-                matches!(
-                    name.to_ascii_lowercase().as_str(),
-                    "user-agent" | "referer" | "origin" | "cookie" | "authorization"
-                ) && !value.chars().any(char::is_control)
-            })
-            .cloned()
-            .collect();
         let source_id = uuid::Uuid::new_v4().simple().to_string();
         sources.insert(
             source_id.clone(),
             (
                 now,
                 CatalogSource {
-                    url: url.into(),
-                    headers,
                     filename: release.filename.clone(),
+                    kind,
                 },
             ),
         );
@@ -360,21 +379,56 @@ async fn catalog_source(
     Json(req): Json<StartCatalogDownload>,
 ) -> Response {
     let now = Instant::now();
-    let sources = app.catalog_sources.lock().unwrap();
-    let Some((created, source)) = sources.get(&req.source_id) else {
-        return error(
-            StatusCode::NOT_FOUND,
-            "This download source expired. Load the quality options again.",
-        );
+    // Pull what we need out of the lock: we can't hold a std Mutex across an await.
+    let (filename, direct, deferred) = {
+        let sources = app.catalog_sources.lock().unwrap();
+        let Some((created, source)) = sources.get(&req.source_id) else {
+            return error(
+                StatusCode::NOT_FOUND,
+                "This download source expired. Load the quality options again.",
+            );
+        };
+        if now.duration_since(*created) >= Duration::from_secs(600) {
+            return error(
+                StatusCode::NOT_FOUND,
+                "This download source expired. Load the quality options again.",
+            );
+        }
+        match &source.kind {
+            SourceKind::Direct { url, headers } => {
+                (source.filename.clone(), Some((url.clone(), headers.clone())), None)
+            }
+            SourceKind::FourkDeferred(release) => {
+                (source.filename.clone(), None, Some(release.clone()))
+            }
+        }
     };
-    if now.duration_since(*created) >= Duration::from_secs(600) {
-        return error(
-            StatusCode::NOT_FOUND,
-            "This download source expired. Load the quality options again.",
-        );
-    }
+
+    // 4KHDHub: turn the hoster link into a direct, seekable URL now.
+    let (url, req_headers) = match direct {
+        Some(pair) => pair,
+        None => {
+            let release = deferred.expect("direct or deferred");
+            match tokio::time::timeout(
+                Duration::from_secs(30),
+                app.catalog
+                    .resolve_fourk_release(&release, ResolutionIntent::Download),
+            )
+            .await
+            {
+                Ok(Ok(src)) => (src.url, src.headers),
+                Ok(Err(err)) => return provider_error(ProviderKind::FourKHdHub, err),
+                Err(_) => {
+                    return error(
+                        StatusCode::GATEWAY_TIMEOUT,
+                        "The source host took too long to prepare this download. Try again.",
+                    )
+                }
+            }
+        }
+    };
+
     let ip = client_ip(app.jobs.cfg.trust_proxy, &headers, peer);
-    let filename = source.filename.clone();
     // A caller-supplied title becomes the saved file's name; fall back to yt-dlp's title.
     let name = req
         .name
@@ -384,10 +438,10 @@ async fn catalog_source(
         .map(downloader_core::sanitize_output_name);
     match app.jobs.start_with_headers(
         ip,
-        source.url.clone(),
+        url,
         Format::Video,
         2160,
-        source.headers.clone(),
+        req_headers,
         name,
     ) {
         Ok(id) => (

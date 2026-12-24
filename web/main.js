@@ -315,7 +315,7 @@ function posterCard(entry, rank) {
   hover.className = "card-hoverbar";
   hover.innerHTML = `<span class="t"></span><span class="m"></span>`;
   hover.querySelector(".t").textContent = item.title || "Untitled";
-  hover.querySelector(".m").textContent = [item.year, item.media_type === "series" ? "Series" : "Movie"].filter(Boolean).join(" · ");
+  hover.querySelector(".m").textContent = [item.year, item.media_type === "series" ? "Series" : "Movie", providerName(provider)].filter(Boolean).join(" · ");
   poster.append(hover);
   card.append(poster);
   card.addEventListener("click", () => openDetails(provider, item.id.value));
@@ -333,6 +333,7 @@ function showTypeGrid(type, label) {
   rowsEl.hidden = true;
   heroEl.hidden = true;
   searchResults.hidden = false;
+  providerChips.hidden = true;
   resultsTitle.textContent = label;
   $("clearSearch").textContent = "Back to home";
   const entries = homeItems.filter((e) => e.item.media_type === type);
@@ -351,35 +352,111 @@ function renderGrid(entries) {
 
 const navSearch = $("navSearch");
 const searchInput = $("searchInput");
-let searchProvider = "moviebox";
+const providerChips = $("providerChips");
+// Discovered from /api/providers; falls back to this list if the call fails.
+let providers = [
+  { id: "moviebox", name: "MovieBox" },
+  { id: "fourkhdhub", name: "4KHDHub" },
+  { id: "dramachi", name: "Dramachi" },
+  { id: "bdix_circleftp", name: "CircleFTP (BDIX)" },
+  { id: "bdix_dhakaflix", name: "DhakaFlix (BDIX)" },
+];
+const providerName = (id) => providers.find((p) => p.id === id)?.name || id;
+// BDIX providers are only reachable from a Bangladesh network, so "All" skips them.
+const isRegional = (id) => id.startsWith("bdix");
+let searchProvider = "all";
+let lastQuery = "";
 
-navSearch.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const query = searchInput.value.trim();
-  if (!query) return;
+async function loadProviders() {
+  try {
+    const list = await catalogApi("/api/providers");
+    if (Array.isArray(list) && list.length) providers = list;
+  } catch {}
+  renderProviderChips();
+}
+
+function renderProviderChips() {
+  const chips = [{ id: "all", name: "All providers" }, ...providers];
+  providerChips.replaceChildren(
+    ...chips.map(({ id, name }) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip" + (id === searchProvider ? " is-active" : "");
+      b.textContent = name;
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", id === searchProvider ? "true" : "false");
+      b.addEventListener("click", () => {
+        if (searchProvider === id) return;
+        searchProvider = id;
+        renderProviderChips();
+        if (lastQuery) runSearch(lastQuery);
+      });
+      return b;
+    })
+  );
+}
+
+// Search one provider; never throws — a failing provider just yields no entries.
+async function searchProviderId(id, query) {
+  try {
+    const params = new URLSearchParams({ provider: id, q: query, page: "1" });
+    const results = await catalogApi(`/api/catalog/search?${params}`);
+    return (Array.isArray(results) ? results : [])
+      .filter((item) => item?.id?.value)
+      .map((item) => ({ item, provider: id, metric: {} }));
+  } catch {
+    return [];
+  }
+}
+
+async function runSearch(query) {
+  lastQuery = query;
   rowsEl.hidden = true;
   heroEl.hidden = true;
   searchResults.hidden = false;
+  providerChips.hidden = false;
   setActiveNav("");
   resultsTitle.textContent = `Results for “${query}”`;
   $("clearSearch").textContent = "Clear";
   resultsGrid.replaceChildren();
   resultsEmpty.hidden = true;
-  const skel = document.createElement("div");
   for (let i = 0; i < 10; i++) { const c = document.createElement("div"); c.className = "card skeleton"; c.innerHTML = `<div class="card-poster"></div>`; resultsGrid.append(c); }
+  const token = ++searchToken;
   try {
-    const params = new URLSearchParams({ provider: searchProvider, q: query, page: "1" });
-    const results = await catalogApi(`/api/catalog/search?${params}`);
-    const entries = (Array.isArray(results) ? results : [])
-      .filter((item) => item?.id?.value)
-      .map((item) => ({ item, provider: searchProvider, metric: {} }));
+    let entries;
+    if (searchProvider === "all") {
+      const ids = providers.map((p) => p.id).filter((id) => !isRegional(id));
+      const settled = await Promise.all(ids.map((id) => searchProviderId(id, query)));
+      // Interleave providers so no single source dominates the top of the grid.
+      entries = [];
+      for (let i = 0; settled.some((r) => i < r.length); i++) {
+        for (const r of settled) if (i < r.length) entries.push(r[i]);
+      }
+    } else {
+      // A single explicit provider surfaces its real error (e.g. BDIX unreachable).
+      const params = new URLSearchParams({ provider: searchProvider, q: query, page: "1" });
+      const results = await catalogApi(`/api/catalog/search?${params}`);
+      entries = (Array.isArray(results) ? results : [])
+        .filter((item) => item?.id?.value)
+        .map((item) => ({ item, provider: searchProvider, metric: {} }));
+    }
+    if (token !== searchToken) return; // a newer search superseded this one
     renderGrid(entries);
     if (!entries.length) { resultsEmpty.hidden = false; resultsEmpty.textContent = "Nothing matched that search."; }
   } catch (err) {
+    if (token !== searchToken) return;
     resultsGrid.replaceChildren();
     resultsEmpty.hidden = false;
     resultsEmpty.textContent = err.message || "Search failed.";
   }
+}
+
+let searchToken = 0;
+
+navSearch.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const query = searchInput.value.trim();
+  if (query) runSearch(query);
 });
 
 $("clearSearch").addEventListener("click", () => {
@@ -931,4 +1008,6 @@ updateTrayBadge();
 const previousPlaylist = stored(IPTV_KEY);
 if (previousPlaylist?.channels?.length) loadPlaylist(previousPlaylist.channels, previousPlaylist.name || "Saved playlist");
 
+renderProviderChips();
+loadProviders();
 loadHome();
