@@ -1,194 +1,182 @@
-# Vinny'cius (Rust + Tauri 2)
+# Vinny'cius
 
-A Windows desktop app: paste a link from YouTube, TikTok, Instagram, Facebook or X (Twitter), pick Video (MP4) or Audio (MP3), and download.
+Vinny'cius is a video downloader for Windows and the web. The desktop app supports queued, accelerated downloads with pause and resume, a scheduler, and browser integration. The web app accepts supported video links and offers an in-browser library for user-provided IPTV playlists.
 
-The heavy lifting is done by [yt-dlp](https://github.com/yt-dlp/yt-dlp) and ffmpeg. The app downloads both automatically on first launch into `%APPDATA%\com.videodownloader.app\bin\`, so the installer stays small.
-
-This repository also contains a **website version** of the same app. See [Website version](#website-version).
+Only download or stream media you own or are authorized to use.
 
 ## Features
 
-A download manager in the style of Internet Download Manager:
+### Desktop app
 
-- **Any file, faster**: http(s) files are split into parts and downloaded over several
-  connections at once (1–32, default 8). When a connection finishes, it takes over half of
-  the biggest part still running, so all connections stay busy until the end.
-- **Pause and resume**, even after closing the app or a crash, when the server supports it.
-  The details pane says whether a download can resume, and shows which parts are done.
-- **Queue**: set how many downloads run at once; the rest wait. "Add to queue" adds without starting.
-- **Scheduler**: start all unfinished downloads at a set time and days, and optionally stop them later.
-- **Speed limit** for all downloads together.
-- **Categories**: files are sorted into Video, Music, Documents, Compressed, Programs, Images
-  or General subfolders, with a sidebar to filter them.
-- **Clipboard watching**: copy a link to a file or a video page and the app offers to download it.
-- **Browser integration** (Chrome / Edge extension in `browser-extension/`): right-click
-  "Download with Vinny'cius" on links, videos and pages, "Download all files linked on this page",
-  and optionally catch every browser download. Cookies and referrer are passed along, so
-  downloads that need a login work.
-- **Video sites** (YouTube, TikTok, Instagram, Facebook, X, Vimeo…): downloaded as MP4 or MP3
-  through yt-dlp and ffmpeg. "Update engine" runs `yt-dlp -U`, which fixes most sudden failures.
-- Batch add (one link per line), "Change address" for expired links, "Download again", search,
-  multi-select (Ctrl/Shift-click, Ctrl+A), Delete key, Ctrl+V to paste links, Ctrl+N to add.
+- Download supported video links as MP4 or audio as MP3.
+- Queue, pause, resume, cancel, and retry downloads.
+- Schedule downloads and choose the output folder.
+- Use the included browser extension to send a link to the desktop app.
 
-### Browser extension
+### Web app
 
-1. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
-2. **Load unpacked** → pick the `browser-extension` folder. The installed app has a copy:
-   *Options → How to install the browser extension → Open that folder*.
-3. The extension talks to the app on `127.0.0.1:47321`. The app only accepts requests
-   from browser extensions there, never from web pages, and asks before starting a
-   download unless you turn that off in Options.
+- Download supported YouTube, TikTok, Instagram, Facebook, and X links.
+- Choose video or audio and a maximum video resolution.
+- View progress, cancel jobs, and save completed files.
+- Import a local M3U playlist, search and filter channels, and play streams in the browser.
+- Import a local XMLTV EPG file to show current programmes when channel IDs match.
+- Keep IPTV favorites, recent channels, and playback resume position in the current browser.
+- Search and browse MovieBox, 4KHDHub, Dramachi, CircleFTP, and DhakaFlix catalogs.
 
-## 1. Install prerequisites (Windows, one time)
+IPTV playlists and guides are read locally by the browser. The server does not retrieve or proxy their URLs. Playback depends on browser support and the source's availability; authenticated streams, custom request headers, and some HLS formats may not work.
 
-1. **Visual Studio Build Tools**: https://visualstudio.microsoft.com/visual-cpp-build-tools/
-   In the installer, tick **"Desktop development with C++"**.
-2. **Rust**: https://rustup.rs → run `rustup-init.exe`, accept the defaults (MSVC toolchain).
-3. **WebView2**: already included in Windows 10 (recent updates) and Windows 11.
-4. **Tauri CLI** (open a new terminal after installing Rust):
-   ```powershell
-   cargo install tauri-cli --version "^2" --locked
-   ```
+## Run the website with Docker Compose
 
-No Node.js is needed: the UI is plain HTML/CSS/JS.
+Docker Desktop (or Docker Engine with the Compose plugin) is required. From the repository root, create a `.env` file containing a hostname for the site:
 
-## 2. Run in development
-
-From the project folder (the one containing `src-tauri` and `ui`):
-
-```powershell
-cargo tauri dev
+```dotenv
+DOMAIN=videos.example.com
 ```
 
-The first build takes a few minutes. On first launch the app downloads yt-dlp (~18 MB) and ffmpeg (~100 MB). The status pill at the top right shows progress, then turns green ("Engine ready").
+Point that hostname at the server, allow inbound ports 80 and 443, then build and start the services:
 
-## 3. Build the installer
-
-```powershell
-cargo tauri build
-```
-
-The installers are written to:
-
-- `src-tauri\target\release\bundle\nsis\Vinny'cius_0.2.0_x64-setup.exe`
-- `src-tauri\target\release\bundle\msi\Vinny'cius_0.2.0_x64_en-US.msi`
-
-Without code signing, Windows SmartScreen shows a warning the first time ("More info → Run anyway"). That's normal for unsigned apps.
-
-## 4. Run the tests
-
-```powershell
-cd src-tauri
-cargo test
-```
-
-## Project structure
-
-```
-├── core/        # Shared Rust code: runs yt-dlp, parses progress, cancel, friendly errors
-├── src-tauri/   # Desktop app (Rust + Tauri)
-│   └── src/
-│       ├── main.rs        # app entry, registers commands and state
-│       ├── commands.rs    # functions the UI can call (start/cancel download, pick folder…)
-│       ├── downloader.rs  # runs jobs through core and forwards events to the UI
-│       ├── engine.rs      # first-run download of yt-dlp.exe + ffmpeg.exe
-│       ├── settings.rs    # save folder / format / quality (JSON in %APPDATA%)
-│       └── error.rs       # error type sent to the UI as readable text
-├── ui/          # Desktop frontend. style.css is also used by the website
-├── server/      # Website backend (Rust + axum)
-│   └── src/
-│       ├── main.rs        # pages, API, security headers
-│       ├── jobs.rs        # queue, limits, file cleanup
-│       ├── links.rs       # which links are accepted
-│       └── config.rs      # settings from environment variables
-├── web/         # Website frontend
-├── Dockerfile   # Website image
-└── compose.yaml # Website + HTTPS (Caddy)
-```
-
-## How it works
-
-1. The UI calls `start_download(id, url, format, quality)`.
-2. Rust starts `yt-dlp.exe` hidden (no console window), with a custom progress template so every progress line is machine-readable: `PROG|downloaded|total|estimate|speed|eta`.
-3. Rust reads yt-dlp's output and sends events to the UI: `download-info`, `download-progress`, `download-stage`, `download-done`, `download-error`, `download-cancelled`.
-4. Cancel kills the whole process tree (`taskkill /T /F`), so ffmpeg stops too.
-
-## Website version
-
-Visitors paste a link, the server downloads and converts the video, and the browser saves the finished file. Files are deleted from the server after 30 minutes.
-
-### Try it on your PC
-
-Run the desktop app once first, so yt-dlp and ffmpeg are installed. Then:
-
-```powershell
-cd server
-cargo run
-```
-
-Open http://127.0.0.1:8080. Tests: `cargo test` in `core` and in `server`.
-
-### Put it online
-
-You need a Linux server with Docker, and a domain whose DNS points to it (ports 80 and 443 open).
-
-```bash
-echo "DOMAIN=videos.example.com" > .env
+```sh
 docker compose up -d --build
 ```
 
-Caddy gets the HTTPS certificate automatically, and yt-dlp updates itself daily. Logs: `docker compose logs -f app`.
+Caddy obtains and renews the HTTPS certificate. Open `https://videos.example.com`.
 
-### Or on Fly.io
+For a local-only run, set `DOMAIN=localhost` in `.env`, then run the same Compose command. Caddy will use a local certificate, so the browser may ask you to trust it. The app is behind Caddy and is intentionally not published directly on port 8080.
 
-`fly.toml` is ready: deploy the repository from the Fly dashboard, or run `fly deploy`. Fly provides HTTPS, so Caddy isn't used. If Fly starts several machines, each request about a download is forwarded to the machine doing it. Files are kept on the machine's small built-in disk, so `fly.toml` sets lower limits (400 MB per file).
+Useful commands:
 
-### Settings
+```sh
+docker compose ps
+docker compose logs -f app caddy
+docker compose down
+```
 
-Set these under `environment:` in `compose.yaml`.
+Compose stores app data and Caddy certificates in named Docker volumes. Stopping the stack does not remove those volumes. Download jobs are in memory and completed files are temporary; they expire after the configured retention period or when the server restarts.
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `MAX_RUNNING` | 3 | Downloads running at the same time |
-| `MAX_QUEUED` | 30 | Downloads waiting before the site says it's busy |
-| `MAX_ACTIVE_PER_IP` | 2 | Downloads at once per visitor |
-| `MAX_HOURLY_PER_IP` | 20 | Downloads per hour per visitor |
-| `MAX_FILE_MB` | 1024 | Largest file |
-| `MAX_VIDEO_MINUTES` | 120 | Longest video |
-| `MAX_STORAGE_MB` | 20480 | Disk space for all files. Must be under the server's free space, and more than 2 × `MAX_FILE_MB` |
-| `KEEP_MINUTES` | 30 | How long a finished file stays available |
-| `JOB_TIMEOUT_MINUTES` | 30 | Stop a download after this long |
-| `TRUST_PROXY` | false | Read visitor addresses from `X-Forwarded-For`. Only with one proxy in front, as in `compose.yaml` |
-| `DESKTOP_DOWNLOAD_URL` | the installer in `setup/nsis` on GitHub | Where the **Windows app** button leads |
-| `AUTO_UPDATE` | false (Docker: true) | Update yt-dlp daily |
+## Run the website without Docker
 
-### Before you open it to the public
+Install Rust and make `yt-dlp` and `ffmpeg` available on `PATH`. `yt-dlp` also needs Deno for some YouTube extraction. From the repository root:
 
-- **YouTube often blocks data-center addresses** ("confirm you're not a bot"). Test on your real server before announcing the site. Updating yt-dlp doesn't reliably fix this.
-- **You are the operator.** Downloading can break platform terms and copyright law, and complaints go to you and your host. Get legal advice for your country, and publish terms of use and a contact for takedown requests.
-- **Bandwidth is used twice** per video: site → server → visitor. Check your host's traffic limits.
+```sh
+cargo run --manifest-path server/Cargo.toml
+```
+
+The server binds to `127.0.0.1:8080` by default. Open `http://127.0.0.1:8080`. For a local Windows installation that has the desktop app's bundled download tools, the server can use those automatically; otherwise configure `YTDLP_PATH` and `FFMPEG_DIR` or place the tools on `PATH`.
+
+## Usage
+
+### Desktop downloads
+
+1. Start Vinny'cius and wait for the download engine status in the top-right to show that it is ready. If setup fails, choose **Retry setup**.
+2. Choose **Add URL** (or press `Ctrl+N`). Paste one or more links, with one link per line.
+3. For a direct file, leave **Type** as **Auto** or choose **File**. For a supported video page, choose **Video page**, then select MP4 or MP3 and the desired quality.
+4. Choose the destination folder if needed. Select **Download now** to start immediately, or **Add to queue** to start it later.
+5. Select a row to see its address, destination, progress, and resume support. Use **Pause** and **Resume** for selected items, or **Stop all** and **Start all** for the queue. Use **Delete** to remove selected items; choose whether completed files should also be deleted.
+6. Open **Scheduler** to set the days and times when unfinished downloads should run. Keep the app open for the schedule to fire.
+
+To add browser links, open **Options**, enable **Take downloads from the browser extension**, and optionally enable **Ask before starting links from the browser**. In Chrome or Edge, open the extensions page, turn on Developer mode, and load the repository's `browser-extension` directory as an unpacked extension. You can then use the extension's **Download with Vinny'cius** action on supported links.
+
+### Website downloads
+
+1. Open the website at the address where it is running.
+2. Paste a supported video page URL into **Video link**. Use **Paste** if clipboard access is available.
+3. Select **Video (MP4)** or **Audio (MP3)** and a quality, then choose **Download**.
+4. Follow progress in the **Downloads** list. Choose **Cancel** to stop an active job. When it finishes, choose **Save file**; finished server files are temporary.
+
+The website accepts individual links from YouTube, TikTok, Instagram, Facebook, and X. Playlists and arbitrary file hosts are not accepted by the video-page download API. For general direct-file downloads, use the desktop app.
+
+### IPTV playlist playback
+
+1. In the website's **Live TV & library** section, choose **Import M3U** and select a playlist file you are authorized to use (`.m3u` or `.m3u8`). Playlists stay in the current browser; no playlist URL is sent to the server.
+2. Search by channel name or filter by category. Use the star to add or remove a favorite. **Favorites** filters the channel list; **Recently watched** shows recent channels and their saved playback positions.
+3. Select a channel name to open the player. Use the browser's built-in controls for playback, volume, seeking, and fullscreen.
+4. Optionally choose **Import EPG** and select an XMLTV XML file. Current programme titles appear when XMLTV channel IDs match the playlist's `tvg-id` values.
+
+Favorites and playback positions are stored in this browser's local storage. The EPG is loaded for the current page session. Browser codec support, cross-origin settings, and provider authentication can prevent some streams from playing; the app does not bypass those restrictions.
+
+## Build the Windows desktop app
+
+Install Rust, the Microsoft C++ Build Tools, and WebView2. The UI is plain HTML, CSS, and JavaScript and does not require npm. From the repository root:
+
+```sh
+cargo run --manifest-path src-tauri/Cargo.toml
+```
+
+To build a release binary:
+
+```sh
+cargo build --release --manifest-path src-tauri/Cargo.toml
+```
+
+The desktop app downloads and manages its `yt-dlp` and FFmpeg tools. Tauri installer bundles are configured for NSIS and MSI in `src-tauri/tauri.conf.json`.
+
+## Configuration
+
+The web server reads these optional environment variables. Defaults are suitable for local development; configure limits for your deployment.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `BIND` | `127.0.0.1:8080` | Address and port for the HTTP server. |
+| `DATA_DIR` | `data` | Temporary server data directory. |
+| `YTDLP_PATH` | `yt-dlp` (or bundled Windows tool) | Path to the yt-dlp executable. |
+| `FFMPEG_DIR` | `PATH` (or bundled Windows tools) | Directory containing FFmpeg and FFprobe. |
+| `TRUST_PROXY` | `false` | Trust the proxy’s client IP forwarding. Enable only behind a proxy you control. |
+| `AUTO_UPDATE` | `false` | Check for yt-dlp updates at startup and daily. |
+| `MAX_RUNNING` | `3` | Maximum concurrent server downloads. |
+| `MAX_QUEUED` | `30` | Maximum active and queued server jobs. |
+| `MAX_ACTIVE_PER_IP` | `2` | Maximum simultaneous jobs per visitor. |
+| `MAX_HOURLY_PER_IP` | `20` | Maximum job starts per visitor per hour. |
+| `MAX_FILE_MB` | `1024` | Maximum output file size. |
+| `MAX_STORAGE_MB` | `20480` | Maximum tracked download storage. |
+| `MAX_VIDEO_MINUTES` | `120` | Maximum video duration. |
+| `JOB_TIMEOUT_MINUTES` | `30` | Maximum job runtime. |
+| `KEEP_MINUTES` | `30` | How long completed files remain available. |
+| `DESKTOP_DOWNLOAD_URL` | Project release URL | Target of the website’s Windows app link. |
+
+In the Compose deployment, set `DOMAIN` in `.env`; Compose passes `TRUST_PROXY=true` because only the Caddy service can reach the app container.
+
+## HTTP API
+
+The website uses these endpoints:
+
+| Method and path | Description |
+| --- | --- |
+| `GET /healthz` | Health check. |
+| `POST /api/downloads` | Start a download. JSON body: `{"url":"https://example.com/video","format":"video","quality":"1080"}`. Returns a job ID. |
+| `GET /api/downloads/{id}` | Read job status and progress. |
+| `GET /api/downloads/{id}/file` | Download a completed file. Supports byte ranges. |
+| `DELETE /api/downloads/{id}` | Cancel a job or remove a completed job. |
+| `GET /api/providers` | List enabled catalog providers. |
+| `GET /api/catalog/search?provider=fourkhdhub&q=term&page=1` | Search a provider catalog. Pages are clamped to 1-100. |
+| `GET /api/catalog/details?provider=fourkhdhub&id=provider-item-id` | Read title metadata, seasons, and episodes. |
+| `GET /api/catalog/releases?provider=moviebox&id=provider-item-id&season=0&episode=0` | List available direct source qualities for a movie or selected series episode. |
+| `POST /api/catalog/source` `{ "source_id": "..." }` | Queue a short-lived provider source through the app download worker. |
+
+On a movie or series details card, choose a language and available quality, then select **Download**. Series require a season and episode selection. The app passes provider supplied request headers to yt-dlp so DASH sources and their media segments can be downloaded, then saves the completed file through the normal download queue.
+
+The server only accepts links from its configured supported-site allowlist. It does not expose a general-purpose URL fetch or stream proxy.
+Catalog search and detail requests are limited to 120 per visitor per hour. The API returns catalog metadata only; it does not resolve or proxy provider streams. Use providers only with the access they have authorized for you.
+
+The server pins the MovieBox-TUI Git dependency to commit `bef419948018800e01ae7e09452185247f31ad3e`. This dependency requires Rust 1.90 or newer.
+
+## Project layout
+
+- `core/` — shared Rust download engine.
+- `server/` — Axum web server and download API.
+- `web/` — browser website, including the local IPTV library.
+- `src-tauri/` — Tauri desktop application backend.
+- `ui/` — desktop application interface.
+- `browser-extension/` — browser extension source.
+- `compose.yaml`, `Dockerfile` — website deployment.
 
 ## Troubleshooting
 
-| Problem | Fix |
-|---|---|
-| Downloads from one site suddenly fail | Click **Update engine** (top right). |
-| "Setup failed" at startup | Check your internet connection and click **Retry setup**. |
-| "Needs a logged-in account" | The video is private, age-restricted or login-only. Not supported yet (see roadmap). |
-| Antivirus blocks `yt-dlp.exe` | It's a false positive that happens with yt-dlp. Allow it, or add `%APPDATA%\com.videodownloader.app\bin` to exclusions. |
-| Want to reset everything | Delete `%APPDATA%\com.videodownloader.app` and restart the app. |
+- **Compose asks for `DOMAIN`:** add `DOMAIN=your-hostname` to `.env` beside `compose.yaml`.
+- **Caddy cannot issue a public certificate:** confirm DNS points to this host and ports 80 and 443 are reachable. Use `DOMAIN=localhost` for local use.
+- **Server exits saying yt-dlp or FFmpeg is missing:** install the tools, add them to `PATH`, or set `YTDLP_PATH` and `FFMPEG_DIR`.
+- **A stream will not play:** verify the playlist source is authorized and still available; the browser may not support its format or required authentication.
+- **A download link is rejected:** only the sites in the server’s `server/src/links.rs` allowlist are accepted.
 
-## Roadmap (next steps)
+## License
 
-- [x] Scaffold, engine bootstrap, download command, UI, cancel, errors, installer config
-- [ ] Use browser cookies for login-only videos (`--cookies-from-browser`)
-- [ ] Playlist / multiple links at once (queue with max parallel downloads)
-- [ ] Auto-detect a link in the clipboard when the window gets focus
-- [ ] Automatic yt-dlp update check on startup
-- [ ] Clean up `.part` files after cancel
-- [ ] Code signing + auto-update of the app (Tauri updater plugin)
-
-## Legal note
-
-Only download content you own, have permission to download, or that the platform allows you to save. Downloading may break some platforms' terms of service, and copyright rules still apply to what you download.
-# vinny
+See the repository’s license files and notices for the applicable project components.

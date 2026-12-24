@@ -89,7 +89,12 @@ fn visitor(ip: IpAddr) -> IpAddr {
 
 fn dir_size(dir: &Path) -> u64 {
     std::fs::read_dir(dir)
-        .map(|d| d.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum())
+        .map(|d| {
+            d.flatten()
+                .filter_map(|e| e.metadata().ok())
+                .map(|m| m.len())
+                .sum()
+        })
         .unwrap_or(0)
 }
 
@@ -114,7 +119,11 @@ impl Jobs {
         }
         std::fs::create_dir_all(&dir)?;
         let slots = Arc::new(Semaphore::new(cfg.max_running));
-        Ok(Arc::new(Self { cfg, inner: Mutex::default(), slots }))
+        Ok(Arc::new(Self {
+            cfg,
+            inner: Mutex::default(),
+            slots,
+        }))
     }
 
     fn dir(&self, id: &str) -> PathBuf {
@@ -127,7 +136,11 @@ impl Jobs {
         let ip = visitor(ip);
         let mut inner = self.inner.lock().unwrap();
 
-        let mine = inner.jobs.values().filter(|j| j.ip == ip && j.view.status.active()).count();
+        let mine = inner
+            .jobs
+            .values()
+            .filter(|j| j.ip == ip && j.view.status.active())
+            .count();
         if mine >= cfg.max_active_per_ip {
             return Err(Refused::TooMany(format!(
                 "You already have {mine} downloads in progress. Wait for one to finish."
@@ -136,10 +149,16 @@ impl Jobs {
         let recent = inner.recent.entry(ip).or_default();
         recent.retain(|t| t.elapsed() < HOUR);
         if recent.len() >= cfg.max_hourly_per_ip {
-            return Err(Refused::TooMany("You've reached the hourly limit. Try again later.".into()));
+            return Err(Refused::TooMany(
+                "You've reached the hourly limit. Try again later.".into(),
+            ));
         }
 
-        let active = inner.jobs.values().filter(|j| j.view.status.active()).count();
+        let active = inner
+            .jobs
+            .values()
+            .filter(|j| j.view.status.active())
+            .count();
         let stored: u64 = inner.jobs.values().filter_map(|j| j.view.size).sum();
         // Merging briefly needs the parts and the result on disk together.
         let reserved = (active.min(cfg.max_running) as u64 + 1) * cfg.max_file_bytes * 2;
@@ -182,9 +201,20 @@ impl Jobs {
         format: Format,
         height: u32,
     ) -> Result<String, Refused> {
+        self.start_with_headers(ip, url, format, height, Vec::new())
+    }
+
+    pub fn start_with_headers(
+        self: &Arc<Self>,
+        ip: IpAddr,
+        url: String,
+        format: Format,
+        height: u32,
+        headers: Vec<(String, String)>,
+    ) -> Result<String, Refused> {
         let (id, rx) = self.admit(ip)?;
         let (jobs, job_id) = (self.clone(), id.clone());
-        tokio::spawn(async move { jobs.work(job_id, url, format, height, rx).await });
+        tokio::spawn(async move { jobs.work(job_id, url, format, height, headers, rx).await });
         Ok(id)
     }
 
@@ -209,6 +239,7 @@ impl Jobs {
         url: String,
         format: Format,
         height: u32,
+        headers: Vec<(String, String)>,
         mut user_cancel: oneshot::Receiver<()>,
     ) {
         let _slot = tokio::select! {
@@ -220,7 +251,18 @@ impl Jobs {
         let dir = self.dir(&id);
         // Holds the reason when it was us, not the visitor, who stopped the job.
         let stopped = Mutex::new(None);
-        let result = self.download(&id, &dir, &url, format, height, user_cancel, &stopped).await;
+        let result = self
+            .download(
+                &id,
+                &dir,
+                &url,
+                format,
+                height,
+                headers,
+                user_cancel,
+                &stopped,
+            )
+            .await;
 
         let failure = match result {
             Ok(Outcome::Done(Some(path))) => match std::fs::metadata(&path) {
@@ -257,7 +299,11 @@ impl Jobs {
         if let Err(e) = std::fs::remove_dir_all(&dir) {
             eprintln!("job {id}: could not delete its folder: {e}");
         }
-        let status = if failure.is_some() { Status::Error } else { Status::Cancelled };
+        let status = if failure.is_some() {
+            Status::Error
+        } else {
+            Status::Cancelled
+        };
         self.finish(&id, status, failure);
     }
 
@@ -276,6 +322,7 @@ impl Jobs {
         url: &str,
         format: Format,
         height: u32,
+        headers: Vec<(String, String)>,
         user_cancel: oneshot::Receiver<()>,
         stopped: &Mutex<Option<String>>,
     ) -> std::io::Result<Outcome> {
@@ -284,7 +331,7 @@ impl Jobs {
         let mut extra: Vec<String> = vec![
             "--ignore-config".into(),
             "--use-extractors".into(),
-            links::EXTRACTORS.into(),
+            format!("{},generic", links::EXTRACTORS),
             // A post can hold several videos: take the first.
             "--playlist-items".into(),
             "1".into(),
@@ -297,6 +344,9 @@ impl Jobs {
             "--cache-dir".into(),
             cfg.data_dir.join("cache").to_string_lossy().into_owned(),
         ];
+        for (name, value) in headers {
+            extra.extend(["--add-headers".into(), format!("{name}: {value}")]);
+        }
         if format == Format::Video {
             // "res" is the smaller side, so 1080 also means 1080x1920 for vertical videos.
             // H.264 + AAC plays on every phone.
@@ -359,7 +409,12 @@ impl Jobs {
     }
 
     pub fn view(&self, id: &str) -> Option<View> {
-        self.inner.lock().unwrap().jobs.get(id).map(|e| e.view.clone())
+        self.inner
+            .lock()
+            .unwrap()
+            .jobs
+            .get(id)
+            .map(|e| e.view.clone())
     }
 
     /// Path and display name of a finished file.
@@ -417,7 +472,8 @@ mod tests {
 
     fn jobs(name: &str, edit: impl FnOnce(&mut Config)) -> Arc<Jobs> {
         let mut cfg = Config::from_env();
-        cfg.data_dir = std::env::temp_dir().join(format!("vinny-test-{name}-{}", std::process::id()));
+        cfg.data_dir =
+            std::env::temp_dir().join(format!("vinny-test-{name}-{}", std::process::id()));
         edit(&mut cfg);
         Jobs::new(cfg).unwrap()
     }
@@ -440,7 +496,10 @@ mod tests {
         j.finish(&a, Status::Done, None);
         let (c, _rc) = j.admit(ip("1.1.1.1")).unwrap();
         j.finish(&c, Status::Done, None);
-        assert!(matches!(j.admit(ip("1.1.1.1")), Err(Refused::TooMany(_))), "hourly limit");
+        assert!(
+            matches!(j.admit(ip("1.1.1.1")), Err(Refused::TooMany(_))),
+            "hourly limit"
+        );
     }
 
     #[test]
@@ -494,8 +553,14 @@ mod tests {
 
     #[test]
     fn one_ipv6_network_is_one_visitor() {
-        assert_eq!(visitor(ip("2001:db8:1:2::1")), visitor(ip("2001:db8:1:2:ffff::9")));
-        assert_ne!(visitor(ip("2001:db8:1:2::1")), visitor(ip("2001:db8:1:3::1")));
+        assert_eq!(
+            visitor(ip("2001:db8:1:2::1")),
+            visitor(ip("2001:db8:1:2:ffff::9"))
+        );
+        assert_ne!(
+            visitor(ip("2001:db8:1:2::1")),
+            visitor(ip("2001:db8:1:3::1"))
+        );
         assert_eq!(visitor(ip("::ffff:1.2.3.4")), ip("1.2.3.4"));
     }
 

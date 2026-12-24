@@ -1,27 +1,43 @@
-/* Website-only additions to style.css. */
+/* Responsive layer for the cinematic UI. */
 
-[hidden] { display: none !important; }
-
-a.btn { text-decoration: none; display: inline-block; }
-
-.app-download { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
-.app-download svg { width: 14px; height: 14px; fill: currentColor; }
-
-.footer {
-  max-width: 980px;
-  margin: 0 auto;
-  padding: 0 22px 28px;
-  color: var(--muted);
-  font-size: 12.5px;
+@media (max-width: 900px) {
+  .nav-links { display: none; }
+  .nav-search input { width: 130px; }
+  .nav-app span, .nav-paste span { display: none; }
+  .nav-app, .nav-paste { padding: 9px 12px; }
 }
-.footer p { margin: 0 0 6px; }
 
-@media (max-width: 600px) {
-  main { padding: 14px 14px 24px; }
-  .footer { padding: 0 14px 24px; }
+@media (max-width: 640px) {
+  :root { --nav-h: 58px; }
+  .nav { gap: 10px; }
+  .brand-name { display: none; }
+  .nav-search { flex: 1; }
+  .nav-search input { width: 100%; }
+  .nav-app { display: none; }
+
+  .hero { min-height: 72vh; }
+  .hero-actions .btn { flex: 1; }
+
+  .browse { margin-top: -20px; }
+
+  .catalog-download-options .field { flex: 1 1 140px; }
+  .catalog-download-options select { min-width: 0; width: 100%; font-size: 16px; } /* 16px avoids iOS zoom */
+  .catalog-download-options .field-action { flex-basis: 100%; margin-left: 0; }
+  .catalog-download-options .field-action .btn { width: 100%; }
+
+  .options { gap: 14px; }
+  #url { font-size: 16px; }
   .url-row { flex-wrap: wrap; }
-  #url { flex: 1 0 100%; font-size: 16px; } /* below 16px, iPhones zoom in on focus */
+  .url-row #url { flex: 1 0 100%; }
   .url-row .btn { flex: 1; }
-  .item { grid-template-columns: minmax(0, 1fr); }
-  .item-actions { grid-row: auto; grid-column: 1; margin-top: 4px; }
+
+  .live-toolbar { gap: 8px; }
+  .live-toolbar > select, .chip { flex: 1 1 auto; }
+
+  .tray { width: 100%; }
+  .channel-name, .field-search input, #channelSearch { font-size: 16px; }
+}
+
+@media (max-width: 420px) {
+  .poster-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
 }

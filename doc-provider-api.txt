@@ -1,0 +1,200 @@
+PROVIDER CATALOG API
+====================
+
+Base URL
+--------
+
+Local Docker app: https://localhost
+Use your deployed app's origin in place of https://localhost.
+
+The local HTTPS certificate may be self-signed. For local curl.exe examples,
+-k skips certificate verification. Do not use -k for a public deployment.
+
+All endpoints return JSON unless otherwise stated. No API key is required for
+the local app. Catalog calls are limited to 120 requests per visitor per hour.
+
+
+ENABLED PROVIDERS
+-----------------
+
+GET /api/providers
+
+Returns the provider IDs accepted by the catalog endpoints. Use the returned
+id exactly as the provider query parameter.
+
+Example:
+  curl.exe -k https://localhost/api/providers
+
+Typical response:
+  [
+    {"id":"moviebox","name":"MovieBox"},
+    {"id":"fourkhdhub","name":"4KHDHub"},
+    {"id":"dramachi","name":"Dramachi"},
+    {"id":"bdix_circleftp","name":"CircleFTP (BDIX)"},
+    {"id":"bdix_dhakaflix","name":"DhakaFlix (BDIX)"}
+  ]
+
+Use the live response as the source of truth if provider names change. Addon
+catalogs are not configured by this server.
+
+
+MOVIEBOX HOME FEED
+------------------
+
+GET /api/catalog/home?page=1
+
+Returns MovieBox's ranked home feed:
+  {"items":[...],"metrics":{...}}
+
+page is optional and clamped to 1 through 20. Item objects are provider
+catalog objects and may include identifiers, title, poster, media type, year,
+and ranking fields. Preserve the item's id.value for the details request.
+
+Example:
+  curl.exe -k "https://localhost/api/catalog/home?page=1"
+
+
+SEARCH
+------
+
+GET /api/catalog/search?provider=moviebox&q=odd%20thomas&page=1
+
+Parameters:
+  provider  Required provider ID from /api/providers.
+  q         Required search text, 1 to 160 bytes.
+  page      Optional page number, clamped to 1 through 100; defaults to 1.
+
+Returns a JSON array of catalog items. Each item includes an id object; use
+item.id.value as the id parameter for details and releases. Other fields are
+provider supplied and commonly include title, poster_url, media_type, and year.
+
+Example PowerShell:
+  $items = curl.exe -k "https://localhost/api/catalog/search?provider=moviebox&q=odd%20thomas&page=1" | ConvertFrom-Json
+  $items | Select-Object title, media_type, year
+
+
+DETAILS
+-------
+
+GET /api/catalog/details?provider=moviebox&id=PROVIDER_ITEM_ID
+
+Returns metadata for one catalog item, including fields such as title, year,
+media_type, description, genres, duration, imdb_rating, and seasons. Series
+season objects contain a number and episodes; episode objects contain a number
+and may contain a title. Field availability depends on the provider.
+
+For movies, continue to releases with season=0 and episode=0. For series, take
+the season and episode numbers from this response and pass them to releases.
+
+
+RELEASES, LANGUAGE, AND QUALITY
+-------------------------------
+
+GET /api/catalog/releases?provider=moviebox&id=PROVIDER_ITEM_ID&season=0&episode=0
+
+Parameters:
+  provider  Required provider ID.
+  id        Required catalog item id.value.
+  season    Optional series season number; defaults to 0.
+  episode   Optional series episode number; defaults to 0.
+
+Returns an array containing available direct HTTPS download sources. Each
+choice has:
+  sourceId   Temporary opaque ID used to start a download.
+  quality    Provider quality label, for example 1080p; can be null.
+  language   Provider language label; can be null (show as Unspecified).
+  codec      Codec label; can be null.
+  sizeBytes  Approximate size; can be null.
+  filename   Provider suggested filename.
+
+The app's Language selector filters by the language field. The Quality selector
+selects one release/sourceId. A source ID expires after 10 minutes; fetch
+releases again if it expires. Provider sources can change or be unavailable.
+
+Example:
+  curl.exe -k "https://localhost/api/catalog/releases?provider=moviebox&id=PROVIDER_ITEM_ID&season=0&episode=0"
+
+
+START A PROVIDER DOWNLOAD
+-------------------------
+
+POST /api/catalog/source
+Content-Type: application/json
+
+Body:
+  {"source_id":"SOURCE_ID_FROM_RELEASES"}
+
+Example PowerShell:
+  $body = '{"source_id":"SOURCE_ID_FROM_RELEASES"}'
+  $job = $body | curl.exe -k -X POST https://localhost/api/catalog/source -H "Content-Type: application/json" --data-binary "@-" | ConvertFrom-Json
+  $job.id
+
+Success response (HTTP 202):
+  {"id":"DOWNLOAD_JOB_ID","filename":"Provider suggested name"}
+
+The app keeps provider source URLs and accepted request headers server-side.
+The worker downloads the selected DASH/HLS source and its segments, then makes
+the completed file available from the normal job file endpoint. The download
+may take time; poll the job status instead of expecting the POST to return the
+file immediately.
+
+
+DOWNLOAD JOB API
+----------------
+
+GET /api/downloads/{id}
+  Read job status and progress. Response fields include status, title, percent,
+  downloaded, total, speed, eta, stage, message, fileName, and size. Fields may
+  be null when not known. Common statuses: queued, starting, downloading,
+  processing, done, error, cancelled.
+
+GET /api/downloads/{id}/file
+  Download the completed file. Only available when status is done. The endpoint
+  sets an attachment filename and supports resumed/range downloads.
+
+DELETE /api/downloads/{id}
+  Cancel an active job or remove a finished/expired job. Returns HTTP 204 when
+  removed successfully.
+
+Example PowerShell polling:
+  $jobId = $job.id
+  do {
+    Start-Sleep -Seconds 1
+    $status = curl.exe -k "https://localhost/api/downloads/$jobId" | ConvertFrom-Json
+    "{0}: {1}%" -f $status.status, $status.percent
+  } while ($status.status -notin @('done','error','cancelled'))
+  if ($status.status -eq 'done') { curl.exe -k -L "https://localhost/api/downloads/$jobId/file" -o "$($status.fileName)" }
+
+The browser UI automatically opens the file download when the job completes.
+
+
+EXISTING GENERAL DOWNLOAD API
+-----------------------------
+
+POST /api/downloads
+Content-Type: application/json
+
+Body:
+  {"url":"https://supported-social-site.example/video","format":"video","quality":"1080"}
+
+format is video or audio. quality is a video height; values are clamped to the
+supported range. This endpoint accepts the downloader's existing allowlisted
+social video sites. Use the catalog source endpoint for MovieBox and other
+catalog provider releases.
+
+
+ERRORS
+------
+
+Errors use JSON of the form {"error":"Readable explanation"} when generated by
+the app. Common HTTP statuses:
+  400  Invalid provider, query, item ID, or request.
+  404  Item/source/job not found or temporary source expired.
+  429  Provider rate limit or app catalog request limit reached.
+  502  Provider network or response error.
+  503  Provider or download service unavailable/busy.
+  504  Provider request timed out.
+
+The provider can reject or withdraw a source at any time. A queued job can
+therefore still finish with status=error; inspect message for the user-facing
+failure reason.

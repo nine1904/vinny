@@ -29,5 +29,5 @@ COPY --from=build /src/server/target/release/vinny-server /usr/local/bin/vinny-s
 ENV BIND=0.0.0.0:8080 DATA_DIR=/data YTDLP_PATH=/opt/yt-dlp/yt-dlp AUTO_UPDATE=true HOME=/tmp
 VOLUME /data
 EXPOSE 8080
-HEALTHCHECK --start-period=60s --start-interval=2s CMD curl -fsS http://127.0.0.1:8080/healthz || exit 1
+HEALTHCHECK --start-period=60s CMD curl -fsS http://127.0.0.1:8080/healthz || exit 1
 CMD ["vinny-server"]

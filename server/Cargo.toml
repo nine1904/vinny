@@ -3,7 +3,7 @@ name = "vinny-server"
 version = "0.1.0"
 description = "Public website version of the video downloader"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.90"
 
 [dependencies]
 downloader-core = { path = "../core" }
@@ -11,10 +11,23 @@ axum = "0.8"
 percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+log = "0.4"
+env_logger = "0.11"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "fs", "process", "signal"] }
 tower-http = { version = "0.6", features = ["fs"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
+moviebox-tui = { git = "https://github.com/mesamirh/MovieBox-Tui.git", rev = "bef419948018800e01ae7e09452185247f31ad3e" }
+# The provider library (moviebox-tui) builds its HTTPS client from reqwest's
+# default roots, which with only `rustls-tls-webpki-roots` are Mozilla's bundled
+# CAs. On machines behind TLS-inspecting security software or a corporate proxy
+# (e.g. Norton/Avast "Web Shield"), HTTPS is re-signed by a local CA that lives
+# in the OS trust store, not in the bundled set — so every provider request fails
+# with "All hosts exhausted". Declaring reqwest here with `rustls-tls-native-roots`
+# unifies (Cargo features are additive) into that shared client build, so it also
+# trusts the OS certificate store and works behind such proxies. Keep in sync with
+# the provider crate's reqwest version.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "rustls-tls-native-roots"] }
 
 [profile.release]
 lto = true

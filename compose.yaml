@@ -10,6 +10,10 @@ services:
       TRUST_PROXY: "true" # safe here: only Caddy can reach the app
     volumes:
       - data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      start_period: 60s
+      start_interval: 2s # check often while starting, so Caddy can begin sooner
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 2g
