@@ -33,6 +33,40 @@ pub struct Job {
     pub ffmpeg_dir: Option<PathBuf>,
     /// Extra yt-dlp options. They come last, so they override the defaults.
     pub extra_args: Vec<String>,
+    /// Base filename to save as, without extension. None = use the media's own
+    /// title. Set this when the source has no useful title (e.g. a catalog
+    /// stream whose manifest is named "index").
+    pub output_name: Option<String>,
+}
+
+/// Make a caller-supplied name safe to drop into a yt-dlp output template as
+/// literal text: no template syntax, no path separators, no control characters.
+/// yt-dlp's `--windows-filenames` still sanitizes OS-reserved characters.
+pub fn sanitize_output_name(name: &str) -> String {
+    let mapped: String = name
+        .chars()
+        .map(|c| match c {
+            '%' => '_',              // '%' starts a yt-dlp template field
+            '/' | '\\' => '-',       // never let a name create sub-paths
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect();
+    let collapsed = mapped.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed = collapsed.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    // Cap length on a char boundary; leave room for " [id].ext".
+    let mut out = String::new();
+    for c in trimmed.chars() {
+        if out.len() + c.len_utf8() > 180 {
+            break;
+        }
+        out.push(c);
+    }
+    if out.is_empty() {
+        "download".to_string()
+    } else {
+        out
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -106,7 +140,12 @@ pub fn build_args(job: &Job) -> Vec<String> {
     if let Some(dir) = &job.ffmpeg_dir {
         push(&["--ffmpeg-location", &dir.to_string_lossy()]);
     }
-    push(&["-P", &job.output_dir.to_string_lossy(), "-o", OUTPUT_TEMPLATE]);
+    let output_template = match &job.output_name {
+        Some(name) => format!("{}.%(ext)s", sanitize_output_name(name)),
+        None => OUTPUT_TEMPLATE.to_string(),
+    };
+    push(&["-P", &job.output_dir.to_string_lossy()]);
+    push(&["-o", &output_template]);
     push(&["--progress-template", PROGRESS_TEMPLATE]);
     push(&["--progress-template", POSTPROCESS_TEMPLATE]);
     push(&["--print", "before_dl:TITLE|%(title)s"]);
@@ -320,6 +359,7 @@ mod tests {
             ytdlp: PathBuf::from("/bin/yt-dlp"),
             ffmpeg_dir: Some(PathBuf::from("/bin")),
             extra_args: vec!["--extra".into()],
+            output_name: None,
         }
     }
 
@@ -365,6 +405,30 @@ mod tests {
         assert!(a.contains(&"-x".to_string()));
         assert!(a.contains(&"mp3".to_string()));
         assert!(!a.contains(&"--merge-output-format".to_string()));
+    }
+
+    #[test]
+    fn output_name_overrides_template() {
+        let mut j = job(Format::Video, None);
+        j.output_name = Some("The Matrix [Version française]".into());
+        let a = build_args(&j);
+        let o = a.iter().position(|s| s == "-o").unwrap();
+        assert_eq!(a[o + 1], "The Matrix [Version française].%(ext)s");
+    }
+
+    #[test]
+    fn sanitizes_unsafe_output_names() {
+        assert_eq!(sanitize_output_name("a/b\\c"), "a-b-c");
+        assert_eq!(sanitize_output_name("100% real\tshow"), "100_ real show");
+        assert_eq!(sanitize_output_name("   ...  "), "download");
+        assert!(sanitize_output_name(&"x".repeat(500)).len() <= 180);
+    }
+
+    #[test]
+    fn default_output_uses_title_template() {
+        let a = build_args(&job(Format::Video, None));
+        let o = a.iter().position(|s| s == "-o").unwrap();
+        assert_eq!(a[o + 1], OUTPUT_TEMPLATE);
     }
 
     #[test]

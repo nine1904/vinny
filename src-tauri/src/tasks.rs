@@ -703,6 +703,7 @@ async fn run_media(app: &AppHandle, task: Task, cancel: watch::Receiver<bool>) -
         ytdlp: paths.ytdlp,
         ffmpeg_dir: Some(paths.bin_dir),
         extra_args: Vec::new(),
+        output_name: None,
     };
 
     let (ev_app, ev_id) = (app.clone(), id.clone());

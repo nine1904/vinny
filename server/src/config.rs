@@ -18,9 +18,11 @@ pub struct Config {
     pub max_queued: usize,
     pub max_active_per_ip: usize,
     pub max_hourly_per_ip: usize,
-    pub max_file_bytes: u64,
+    /// Per-file size cap. None = unlimited (the default).
+    pub max_file_bytes: Option<u64>,
     pub max_storage_bytes: u64,
-    pub max_video_secs: u64,
+    /// Max video duration in seconds. None = unlimited (the default).
+    pub max_video_secs: Option<u64>,
     pub job_timeout: Duration,
     /// How long a finished file stays available.
     pub keep_for: Duration,
@@ -42,6 +44,21 @@ fn var<T: FromStr>(name: &str, default: T) -> T {
 
 fn path_var(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+/// A limit from env that defaults to "no limit": unset or `0` means `None`;
+/// a positive value is multiplied by `unit` (e.g. MB -> bytes, minutes -> secs).
+fn limit_var(name: &str, unit: u64) -> Option<u64> {
+    match std::env::var(name) {
+        Ok(v) if !v.trim().is_empty() => {
+            let n: u64 = v
+                .trim()
+                .parse()
+                .unwrap_or_else(|_| panic!("{name} has an invalid value: {v:?}"));
+            (n > 0).then(|| n * unit)
+        }
+        _ => None,
+    }
 }
 
 /// On a developer's Windows PC, reuse the engine the desktop app already downloaded.
@@ -67,10 +84,13 @@ impl Config {
             max_queued: var("MAX_QUEUED", 30),
             max_active_per_ip: var("MAX_ACTIVE_PER_IP", 2),
             max_hourly_per_ip: var("MAX_HOURLY_PER_IP", 20),
-            max_file_bytes: var("MAX_FILE_MB", 1024) * MB,
-            max_storage_bytes: var("MAX_STORAGE_MB", 20 * 1024) * MB,
-            max_video_secs: var("MAX_VIDEO_MINUTES", 120) * 60,
-            job_timeout: Duration::from_secs(var("JOB_TIMEOUT_MINUTES", 30) * 60),
+            // Default to no per-file size or duration cap. Set MAX_FILE_MB /
+            // MAX_VIDEO_MINUTES (to a positive value) to re-impose limits, e.g.
+            // on a shared public deployment.
+            max_file_bytes: limit_var("MAX_FILE_MB", MB),
+            max_storage_bytes: var("MAX_STORAGE_MB", 50 * 1024) * MB,
+            max_video_secs: limit_var("MAX_VIDEO_MINUTES", 60),
+            job_timeout: Duration::from_secs(var("JOB_TIMEOUT_MINUTES", 720) * 60),
             keep_for: Duration::from_secs(var("KEEP_MINUTES", 30) * 60),
             desktop_download_url: var(
                 "DESKTOP_DOWNLOAD_URL",

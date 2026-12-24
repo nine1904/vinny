@@ -423,6 +423,8 @@ async function openDetails(provider, id) {
     const poster = safeMediaUrl(details.poster_url || "", false);
     if (poster) $("detailBackdrop").style.backgroundImage = `url("${poster}")`;
     $("detailsTitle").textContent = details.title || "Untitled";
+    activeCatalogItem.title = details.title || "Untitled";
+    activeCatalogItem.mediaType = details.media_type;
     const meta = $("detailsMeta");
     const bits = [];
     if (details.year) bits.push(span("", details.year));
@@ -529,13 +531,27 @@ downloadSource.addEventListener("click", () => {
   startCatalogDownload(id);
 });
 
+function catalogDownloadName() {
+  const title = (activeCatalogItem?.title || $("detailsTitle").textContent || "").trim();
+  if (activeCatalogItem?.mediaType === "series" && !episodeChoices.hidden) {
+    const season = Number(episodeSeason.value);
+    const episode = Number(episodeNumber.value);
+    if (Number.isFinite(season) && Number.isFinite(episode) && episode) {
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${title} S${pad(season)}E${pad(episode)}`.trim();
+    }
+  }
+  return title;
+}
+
 async function startCatalogDownload(sourceId) {
   const key = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const it = { key, url: $("detailsTitle").textContent, format: "video", quality: downloadQuality.selectedOptions[0]?.textContent || "Best", status: "sending", part: 1, title: $("detailsTitle").textContent };
+  const name = catalogDownloadName();
+  const it = { key, url: name || $("detailsTitle").textContent, format: "video", quality: downloadQuality.selectedOptions[0]?.textContent || "Best", status: "sending", part: 1, title: name || $("detailsTitle").textContent };
   items.set(key, it); render(it); downloadSource.disabled = true; sourceStatus.textContent = "Starting provider download…";
   updateTrayBadge();
   try {
-    const response = await fetch("/api/catalog/source", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source_id: sourceId }) });
+    const response = await fetch("/api/catalog/source", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source_id: sourceId, name: name || undefined }) });
     const body = await response.json().catch(() => null);
     if (!response.ok) throw new Error(body?.error || `Could not start download (${response.status}).`);
     update(it, { id: body.id, status: "queued" }); persist();

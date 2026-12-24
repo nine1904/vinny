@@ -135,7 +135,7 @@ async fn create(
     } else {
         Format::Video
     };
-    let height = req.quality.parse().unwrap_or(1080).clamp(144, 1080);
+    let height = req.quality.parse().unwrap_or(1080).clamp(144, 2160);
     let ip = client_ip(jobs.cfg.trust_proxy, &headers, peer);
 
     match jobs.start(ip, url, format, height) {
@@ -273,6 +273,9 @@ async fn catalog_releases(
         );
     }
     let mut choices = Vec::new();
+    // Drop duplicate (quality, codec, language) rows so the dropdown stays clean. The
+    // provider serves one real file per resolution; we list exactly what it offers.
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for release in releases {
         let Some(mirror) = release.mirrors.iter().find(|mirror| mirror.direct_file) else {
             continue;
@@ -287,7 +290,12 @@ async fn catalog_releases(
         {
             continue;
         }
-        let source_id = uuid::Uuid::new_v4().simple().to_string();
+        let quality = release.quality.clone().unwrap_or_default();
+        let codec = release.codec.clone().unwrap_or_default();
+        let lang = release.language.clone().unwrap_or_default();
+        if !seen.insert(format!("{quality}|{codec}|{lang}")) {
+            continue;
+        }
         let headers: Vec<(String, String)> = mirror
             .headers
             .iter()
@@ -299,6 +307,7 @@ async fn catalog_releases(
             })
             .cloned()
             .collect();
+        let source_id = uuid::Uuid::new_v4().simple().to_string();
         sources.insert(
             source_id.clone(),
             (
@@ -319,6 +328,16 @@ async fn catalog_releases(
             "filename": release.filename,
         }));
     }
+    // Highest resolution first.
+    choices.sort_by(|a, b| {
+        let q = |v: &serde_json::Value| {
+            v.get("quality")
+                .and_then(|x| x.as_str())
+                .and_then(|s| s.trim_end_matches(['p', 'P']).parse::<u32>().ok())
+                .unwrap_or(0)
+        };
+        q(b).cmp(&q(a))
+    });
     (
         [(header::CACHE_CONTROL, "private, no-store")],
         Json(choices),
@@ -329,6 +348,9 @@ async fn catalog_releases(
 #[derive(Deserialize)]
 struct StartCatalogDownload {
     source_id: String,
+    /// A clean title for the saved file (e.g. "The Matrix" or "Show S01E02").
+    #[serde(default)]
+    name: Option<String>,
 }
 
 async fn catalog_source(
@@ -353,12 +375,20 @@ async fn catalog_source(
     }
     let ip = client_ip(app.jobs.cfg.trust_proxy, &headers, peer);
     let filename = source.filename.clone();
+    // A caller-supplied title becomes the saved file's name; fall back to yt-dlp's title.
+    let name = req
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(downloader_core::sanitize_output_name);
     match app.jobs.start_with_headers(
         ip,
         source.url.clone(),
         Format::Video,
-        1080,
+        2160,
         source.headers.clone(),
+        name,
     ) {
         Ok(id) => (
             StatusCode::ACCEPTED,

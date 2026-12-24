@@ -160,8 +160,11 @@ impl Jobs {
             .filter(|j| j.view.status.active())
             .count();
         let stored: u64 = inner.jobs.values().filter_map(|j| j.view.size).sum();
-        // Merging briefly needs the parts and the result on disk together.
-        let reserved = (active.min(cfg.max_running) as u64 + 1) * cfg.max_file_bytes * 2;
+        // Merging briefly needs the parts and the result on disk together. With no
+        // per-file cap we can't reserve a known amount, so reserve nothing.
+        let reserved = cfg
+            .max_file_bytes
+            .map_or(0, |b| (active.min(cfg.max_running) as u64 + 1) * b * 2);
         if active >= cfg.max_running + cfg.max_queued || stored + reserved > cfg.max_storage_bytes {
             return Err(Refused::Busy);
         }
@@ -201,7 +204,7 @@ impl Jobs {
         format: Format,
         height: u32,
     ) -> Result<String, Refused> {
-        self.start_with_headers(ip, url, format, height, Vec::new())
+        self.start_with_headers(ip, url, format, height, Vec::new(), None)
     }
 
     pub fn start_with_headers(
@@ -211,10 +214,11 @@ impl Jobs {
         format: Format,
         height: u32,
         headers: Vec<(String, String)>,
+        name: Option<String>,
     ) -> Result<String, Refused> {
         let (id, rx) = self.admit(ip)?;
         let (jobs, job_id) = (self.clone(), id.clone());
-        tokio::spawn(async move { jobs.work(job_id, url, format, height, headers, rx).await });
+        tokio::spawn(async move { jobs.work(job_id, url, format, height, headers, name, rx).await });
         Ok(id)
     }
 
@@ -240,6 +244,7 @@ impl Jobs {
         format: Format,
         height: u32,
         headers: Vec<(String, String)>,
+        name: Option<String>,
         mut user_cancel: oneshot::Receiver<()>,
     ) {
         let _slot = tokio::select! {
@@ -247,6 +252,11 @@ impl Jobs {
             _ = &mut user_cancel => return self.finish(&id, Status::Cancelled, None),
         };
         self.edit(&id, |e| e.view.status = Status::Starting);
+        // A caller-supplied name is the real title: show it right away and keep it,
+        // even if yt-dlp later reports a junk title (e.g. "index" for a stream manifest).
+        if let Some(n) = &name {
+            self.edit(&id, |e| e.view.title = Some(n.clone()));
+        }
 
         let dir = self.dir(&id);
         // Holds the reason when it was us, not the visitor, who stopped the job.
@@ -259,6 +269,7 @@ impl Jobs {
                 format,
                 height,
                 headers,
+                name,
                 user_cancel,
                 &stopped,
             )
@@ -266,7 +277,7 @@ impl Jobs {
 
         let failure = match result {
             Ok(Outcome::Done(Some(path))) => match std::fs::metadata(&path) {
-                Ok(m) if m.len() <= self.cfg.max_file_bytes => {
+                Ok(m) if self.cfg.max_file_bytes.map_or(true, |b| m.len() <= b) => {
                     self.edit(&id, |e| {
                         e.view.file_name = path.file_name().map(|n| n.to_string_lossy().into_owned());
                         e.view.size = Some(m.len());
@@ -281,11 +292,7 @@ impl Jobs {
                 }
             },
             // yt-dlp exits normally without a file when a filter skipped the video.
-            Ok(Outcome::Done(None)) => Some(format!(
-                "This video can't be downloaded here: it's live, longer than {} minutes, or larger than {} MB.",
-                self.cfg.max_video_secs / 60,
-                self.cfg.max_file_bytes / 1024 / 1024,
-            )),
+            Ok(Outcome::Done(None)) => Some(self.skipped_message()),
             Ok(Outcome::Cancelled) => stopped.into_inner().unwrap(),
             Ok(Outcome::Failed(raw)) => {
                 eprintln!("job {id}: {raw}");
@@ -308,10 +315,33 @@ impl Jobs {
     }
 
     fn too_big(&self) -> String {
-        format!(
-            "This video is larger than {} MB. Try a lower quality.",
-            self.cfg.max_file_bytes / 1024 / 1024
-        )
+        match self.cfg.max_file_bytes {
+            Some(b) => format!(
+                "This video is larger than {} MB. Try a lower quality.",
+                b / 1024 / 1024
+            ),
+            None => "This video is too large to save.".into(),
+        }
+    }
+
+    /// Shown when yt-dlp skips a video because a match-filter rejected it.
+    fn skipped_message(&self) -> String {
+        match (self.cfg.max_video_secs, self.cfg.max_file_bytes) {
+            (Some(secs), Some(bytes)) => format!(
+                "This video can't be downloaded here: it's live, longer than {} minutes, or larger than {} MB.",
+                secs / 60,
+                bytes / 1024 / 1024,
+            ),
+            (Some(secs), None) => format!(
+                "This video can't be downloaded here: it's live or longer than {} minutes.",
+                secs / 60,
+            ),
+            (None, Some(bytes)) => format!(
+                "This video can't be downloaded here: it's live or larger than {} MB.",
+                bytes / 1024 / 1024,
+            ),
+            (None, None) => "This video can't be downloaded here: live videos aren't supported.".into(),
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -323,11 +353,13 @@ impl Jobs {
         format: Format,
         height: u32,
         headers: Vec<(String, String)>,
+        name: Option<String>,
         user_cancel: oneshot::Receiver<()>,
         stopped: &Mutex<Option<String>>,
     ) -> std::io::Result<Outcome> {
         std::fs::create_dir_all(dir)?;
         let cfg = &self.cfg;
+        let keep_title = name.is_some();
         let mut extra: Vec<String> = vec![
             "--ignore-config".into(),
             "--use-extractors".into(),
@@ -338,12 +370,16 @@ impl Jobs {
             "--socket-timeout".into(),
             "20".into(),
             "--match-filters".into(),
-            format!("!is_live & duration<=?{}", cfg.max_video_secs),
-            "--max-filesize".into(),
-            cfg.max_file_bytes.to_string(),
+            match cfg.max_video_secs {
+                Some(secs) => format!("!is_live & duration<=?{secs}"),
+                None => "!is_live".into(),
+            },
             "--cache-dir".into(),
             cfg.data_dir.join("cache").to_string_lossy().into_owned(),
         ];
+        if let Some(bytes) = cfg.max_file_bytes {
+            extra.extend(["--max-filesize".into(), bytes.to_string()]);
+        }
         for (name, value) in headers {
             extra.extend(["--add-headers".into(), format!("{name}: {value}")]);
         }
@@ -360,11 +396,15 @@ impl Jobs {
             ytdlp: cfg.ytdlp.clone(),
             ffmpeg_dir: cfg.ffmpeg_dir.clone(),
             extra_args: extra,
+            output_name: name,
         };
 
         let too_big = async {
             // Sites don't always announce a size, so watch what really lands on disk.
-            while dir_size(dir) <= cfg.max_file_bytes * 2 {
+            let Some(limit) = cfg.max_file_bytes else {
+                return std::future::pending::<()>().await;
+            };
+            while dir_size(dir) <= limit * 2 {
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
         };
@@ -386,7 +426,7 @@ impl Jobs {
             tokio::select! {
                 result = &mut running => return result,
                 Some(event) = events.recv() => self.edit(id, |e| match event {
-                    Event::Title(t) => e.view.title = Some(t),
+                    Event::Title(t) => if !keep_title { e.view.title = Some(t) },
                     Event::Progress(p) => {
                         e.view.status = Status::Downloading;
                         e.view.progress = p;
@@ -516,7 +556,7 @@ mod tests {
     #[test]
     fn refuses_when_storage_is_full() {
         let j = jobs("storage", |c| {
-            c.max_file_bytes = 10;
+            c.max_file_bytes = Some(10);
             c.max_storage_bytes = 50;
         });
         let (a, _r) = j.admit(ip("1.1.1.1")).unwrap();
